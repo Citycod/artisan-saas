@@ -95,8 +95,14 @@ class AuthSessionStore {
 }
 
 abstract class AuthGateway {
+  Future<Map<String, bool>> availableMethods() async => {
+    'email': true,
+    'phone': true,
+  };
   Future<void> sendCode(String phone);
   Future<bool> verify(String phone, String code);
+  Future<void> sendEmailLoginCode(String email) async {}
+  Future<bool> verifyEmailLogin(String email, String code) async => false;
   Future<Map<String, dynamic>> profile();
   Future<void> saveProfile(String name, String trade);
   Future<void> uploadLogo(String path);
@@ -139,6 +145,9 @@ class HttpAuthGateway implements AuthGateway {
   ]) async {
     if (path != '/auth/otp' &&
         path != '/auth/verify' &&
+        path != '/auth/email/otp' &&
+        path != '/auth/email/verify' &&
+        path != '/auth/methods' &&
         path != '/auth/refresh') {
       await AuthSessionStore.instance.ensureFresh(_baseUri, _client);
     }
@@ -165,7 +174,7 @@ class HttpAuthGateway implements AuthGateway {
       }
       if (response.statusCode == 400 || response.statusCode == 422) {
         throw AuthFailure(
-          path.startsWith('/profile/email')
+          path.startsWith('/profile/email') || path.startsWith('/auth/email')
               ? 'Check the email or code and try again.'
               : path == '/profile'
               ? 'Check your business or bank details.'
@@ -188,9 +197,32 @@ class HttpAuthGateway implements AuthGateway {
       _request('POST', '/auth/otp', {'phone': phone});
 
   @override
+  Future<Map<String, bool>> availableMethods() async {
+    final response = await _request('GET', '/auth/methods');
+    return {
+      'email': response['email'] == true,
+      'phone': response['phone'] == true,
+    };
+  }
+
+  @override
   Future<bool> verify(String phone, String code) async {
     final response = await _request('POST', '/auth/verify', {
       'phone': phone,
+      'code': code,
+    });
+    await AuthSessionStore.instance.saveTokens(response);
+    return response['profile_complete'] as bool;
+  }
+
+  @override
+  Future<void> sendEmailLoginCode(String email) async =>
+      _request('POST', '/auth/email/otp', {'email': email});
+
+  @override
+  Future<bool> verifyEmailLogin(String email, String code) async {
+    final response = await _request('POST', '/auth/email/verify', {
+      'email': email,
       'code': code,
     });
     await AuthSessionStore.instance.saveTokens(response);

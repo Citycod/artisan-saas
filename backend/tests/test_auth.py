@@ -6,13 +6,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from PIL import Image
 
-from draft_api.auth import (BulkSmsNigeriaSender, ResendEmailSender, get_sms_sender,
+from draft_api.auth import (BulkSmsNigeriaSender, GmailSmtpSender, get_sms_sender,
                             get_email_sender, validate_delivery_config)
 from draft_api.email_templates import verification_email
 from draft_api.db import get_session
 from draft_api.main import app, get_extractor
 from draft_api.models import ExtractedDraft
-from draft_api.tables import OtpChallenge, AuthSession, EmailChallenge, SmsSpend, now
+from draft_api.tables import OtpChallenge, AuthSession, EmailChallenge, EmailLoginChallenge, SmsSpend, now
 
 
 class FakeSender:
@@ -253,19 +253,103 @@ def test_email_success_bank_profile_and_ownership(auth_client):
     assert client.get("/profile", headers=b).json()["account_number"] is None
 
 
+def test_email_signup_login_and_single_use(auth_client):
+    client, _, sessions = auth_client
+    sender = app.dependency_overrides[get_email_sender]()
+    email = "new@example.com"
+    assert client.post("/auth/email/otp", json={"email": email}).status_code == 200
+    assert client.post("/auth/email/otp", json={"email": email}).status_code == 429
+    code = sender.sent[-1][1]
+    assert client.post("/auth/email/verify", json={"email": email, "code": "000000"}).status_code == 400
+    result = client.post("/auth/email/verify", json={"email": email, "code": code})
+    assert result.status_code == 200
+    assert result.json()["profile_complete"] is False
+    assert client.post("/auth/email/verify", json={"email": email, "code": code}).status_code == 400
+    headers = {"Authorization": f"Bearer {result.json()['access_token']}"}
+    assert client.get("/profile", headers=headers).json()["email_verified"] is True
+    assert client.patch("/profile", headers=headers,
+                        json={"business_name": "Email Works", "trade": "Tailor"}).status_code == 200
+    with next(sessions()) as session:
+        challenge = session.scalar(select(EmailLoginChallenge))
+        challenge.created_at = now() - timedelta(minutes=2)
+        session.commit()
+    assert client.post("/auth/email/otp", json={"email": email}).status_code == 200
+    code = sender.sent[-1][1]
+    result = client.post("/auth/email/verify", json={"email": email, "code": code})
+    assert result.status_code == 200 and result.json()["profile_complete"] is True
+
+
+def test_email_login_three_attempts_and_expiry(auth_client):
+    client, _, sessions = auth_client
+    sender = app.dependency_overrides[get_email_sender]()
+    email = "new@example.com"
+    client.post("/auth/email/otp", json={"email": email})
+    for _ in range(3):
+        assert client.post("/auth/email/verify", json={"email": email, "code": "999999"}).status_code == 400
+    assert client.post("/auth/email/verify", json={"email": email,
+                       "code": sender.sent[-1][1]}).status_code == 400
+    with next(sessions()) as session:
+        row = session.scalar(select(EmailLoginChallenge))
+        row.created_at = now() - timedelta(minutes=2)
+        session.commit()
+    assert client.post("/auth/email/otp", json={"email": email}).status_code == 200
+    with next(sessions()) as session:
+        row = session.scalar(select(EmailLoginChallenge).order_by(EmailLoginChallenge.created_at.desc()))
+        row.expires_at = now() - timedelta(seconds=1)
+        session.commit()
+    assert client.post("/auth/email/verify", json={"email": email,
+                       "code": sender.sent[-1][1]}).status_code == 400
+
+
+def test_verified_email_logs_into_existing_phone_artisan(auth_client):
+    client, sms, sessions = auth_client
+    phone_token = sign_in(client, sms, "08031234567")
+    headers = {"Authorization": f"Bearer {phone_token}"}
+    email_sender = app.dependency_overrides[get_email_sender]()
+    assert client.patch("/profile", headers=headers,
+                        json={"business_name": "Same Shop", "trade": "Carpenter"}).status_code == 200
+    email = "owner@example.com"
+    assert client.post("/profile/email/otp", headers=headers, json={"email": email}).status_code == 200
+    assert client.post("/profile/email/verify", headers=headers,
+                       json={"email": email, "code": email_sender.sent[-1][1]}).status_code == 200
+    with next(sessions()) as session:
+        challenge = session.scalar(select(EmailChallenge))
+        challenge.created_at = now() - timedelta(minutes=2)
+        session.commit()
+    assert client.post("/auth/email/otp", json={"email": email}).status_code == 200
+    logged_in = client.post("/auth/email/verify", json={"email": email,
+                            "code": email_sender.sent[-1][1]})
+    assert logged_in.status_code == 200 and logged_in.json()["profile_complete"] is True
+    email_headers = {"Authorization": f"Bearer {logged_in.json()['access_token']}"}
+    assert client.get("/profile", headers=email_headers).json()["business_name"] == "Same Shop"
+
+
 def test_production_cannot_use_fake_sender(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     for name in ("BULKSMS_NIGERIA_API_TOKEN", "BULKSMS_NIGERIA_SENDER_ID",
-                 "RESEND_API_KEY", "RESEND_FROM_EMAIL"):
+                 "SMTP_USERNAME", "SMTP_APP_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
-    with pytest.raises(RuntimeError, match="Production SMS"):
+    monkeypatch.setenv("AUTH_SECRET", "a" * 40)
+    with pytest.raises(RuntimeError, match="No production OTP"):
         validate_delivery_config()
-    with pytest.raises(RuntimeError, match="Production SMS"):
+    with pytest.raises(RuntimeError, match="No production OTP"):
         with TestClient(app):
             pass
 
 
-def test_bulk_sms_and_resend_payloads(monkeypatch):
+def test_production_starts_with_email_only(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("AUTH_SECRET", "a" * 40)
+    monkeypatch.setenv("SMTP_USERNAME", "test@example.com")
+    monkeypatch.setenv("SMTP_APP_PASSWORD", "test-app-password")
+    monkeypatch.delenv("BULKSMS_NIGERIA_API_TOKEN", raising=False)
+    monkeypatch.delenv("BULKSMS_NIGERIA_SENDER_ID", raising=False)
+    validate_delivery_config()
+    with TestClient(app) as client:
+        assert client.get("/auth/methods").json() == {"email": True, "phone": False}
+
+
+def test_bulk_sms_and_gmail_smtp_payloads(monkeypatch):
     import json
     import draft_api.auth as auth
 
@@ -292,19 +376,32 @@ def test_bulk_sms_and_resend_payloads(monkeypatch):
 
     monkeypatch.setenv("BULKSMS_NIGERIA_API_TOKEN", "test-token")
     monkeypatch.setenv("BULKSMS_NIGERIA_SENDER_ID", "ArtisanQt")
-    monkeypatch.setenv("RESEND_API_KEY", "test-email-key")
-    monkeypatch.setenv("RESEND_FROM_EMAIL", "Artisan Quote <verify@example.com>")
+    monkeypatch.setenv("SMTP_USERNAME", "verify@example.com")
+    monkeypatch.setenv("SMTP_APP_PASSWORD", "test-app-password")
     monkeypatch.setattr(auth, "urlopen", capture)
+    class SmtpCapture:
+        def __init__(self, host, port, context, timeout):
+            assert host == "smtp.gmail.com" and port == 465
+            self.message = None
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def login(self, username, password):
+            assert username == "verify@example.com" and password == "test-app-password"
+        def send_message(self, message):
+            sent.append(message)
+    monkeypatch.setattr(auth.smtplib, "SMTP_SSL", SmtpCapture)
     BulkSmsNigeriaSender().send("2348031234567", "123456")
-    ResendEmailSender().send("user@example.com", "654321")
+    GmailSmtpSender().send("user@example.com", "654321")
     sms = json.loads(sent[0].data)
-    mail = json.loads(sent[1].data)
+    mail = sent[1]
     assert sent[0].full_url == "https://www.bulksmsnigeria.com/api/v2/sms"
     assert sms["gateway"] == "otp" and sms["api_token"] == "test-token"
     assert sms["to"] == "2348031234567" and "123456" in sms["body"]
-    assert sent[1].full_url == "https://api.resend.com/emails"
-    assert mail["to"] == ["user@example.com"] and "654321" in mail["html"]
-    assert "654321" in mail["text"]
+    assert mail["To"] == "user@example.com"
+    assert "654321" in mail.get_body(preferencelist=("html",)).get_content()
+    assert "654321" in mail.get_body(preferencelist=("plain",)).get_content()
 
 
 def test_email_template_escapes_inserted_code():

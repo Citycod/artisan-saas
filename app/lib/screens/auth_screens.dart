@@ -36,10 +36,36 @@ class _AuthScreensState extends State<AuthScreens> {
   late AuthStep _step = widget.initialStep;
   String? _trade;
   String? _logoPath;
+  bool _useEmail = true;
+  bool _phoneAvailable = false;
+  bool _emailAvailable = true;
+  String? _verifiedEmail;
   String? _error;
   bool _busy = false;
   int _resendSeconds = 0;
   Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadMethods());
+  }
+
+  Future<void> _loadMethods() async {
+    try {
+      final methods = await widget.gateway.availableMethods();
+      if (!mounted) return;
+      setState(() {
+        _emailAvailable = methods['email'] == true;
+        _phoneAvailable = methods['phone'] == true;
+        if (!_emailAvailable && _phoneAvailable) {
+          _useEmail = false;
+        }
+      });
+    } catch (_) {
+      // The email form remains available to retry a temporary network failure.
+    }
+  }
 
   @override
   void dispose() {
@@ -84,6 +110,18 @@ class _AuthScreensState extends State<AuthScreens> {
   }
 
   Future<void> _sendCode() => _perform(() async {
+    if (_useEmail) {
+      final email = _email.text.trim();
+      if (!email.contains('@') || !email.contains('.')) {
+        setState(() => _error = 'Enter a valid email address.');
+        return;
+      }
+      await widget.gateway.sendEmailLoginCode(email);
+      if (!mounted) return;
+      setState(() => _step = AuthStep.code);
+      _startTimer();
+      return;
+    }
     if (!RegExp(r'^0?[789][01]\d{8}$').hasMatch(_phone.text.trim())) {
       setState(() => _error = 'Enter a valid mobile number.');
       return;
@@ -99,7 +137,10 @@ class _AuthScreensState extends State<AuthScreens> {
       setState(() => _error = 'Enter all six numbers.');
       return;
     }
-    final profileComplete = await widget.gateway.verify(_fullPhone, _code.text);
+    final profileComplete = _useEmail
+        ? await widget.gateway.verifyEmailLogin(_email.text.trim(), _code.text)
+        : await widget.gateway.verify(_fullPhone, _code.text);
+    if (_useEmail) _verifiedEmail = _email.text.trim();
     widget.sessionProfile?.signedInNow();
     if (!mounted) return;
     if (profileComplete) {
@@ -118,7 +159,7 @@ class _AuthScreensState extends State<AuthScreens> {
     await widget.gateway.saveProfile(name, _trade!);
     if (_logoPath != null) await widget.gateway.uploadLogo(_logoPath!);
     if (!mounted) return;
-    if (_email.text.trim().isNotEmpty) {
+    if (_email.text.trim().isNotEmpty && _email.text.trim() != _verifiedEmail) {
       await showEmailVerification(context, widget.gateway, _email.text.trim());
     }
     await widget.sessionProfile?.loadProfile();
@@ -163,7 +204,10 @@ class _AuthScreensState extends State<AuthScreens> {
                       SizedBox(height: small ? 12 : 24),
                       Text(
                         switch (_step) {
-                          AuthStep.phone => 'Enter your phone\nnumber',
+                          AuthStep.phone =>
+                            _useEmail
+                                ? 'Enter your email\naddress'
+                                : 'Enter your phone\nnumber',
                           AuthStep.code => 'Enter the code',
                           AuthStep.business => 'Your business',
                         },
@@ -178,7 +222,10 @@ class _AuthScreensState extends State<AuthScreens> {
                       Text(
                         switch (_step) {
                           AuthStep.phone => 'We go send you code.',
-                          AuthStep.code => 'We send am to +$_fullPhone',
+                          AuthStep.code =>
+                            _useEmail
+                                ? 'We send am to ${_email.text.trim()}'
+                                : 'We send am to +$_fullPhone',
                           AuthStep.business =>
                             'This one go show for your quote.',
                         },
@@ -188,7 +235,24 @@ class _AuthScreensState extends State<AuthScreens> {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      if (_step == AuthStep.phone) _phoneFields(),
+                      if (_step == AuthStep.phone) ...[
+                        if (_useEmail) _emailLoginFields() else _phoneFields(),
+                        if ((_useEmail && _phoneAvailable) ||
+                            (!_useEmail && _emailAvailable))
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _useEmail = !_useEmail;
+                              _error = null;
+                              _code.clear();
+                            }),
+                            child: Text(
+                              _useEmail
+                                  ? 'Use phone instead'
+                                  : 'Use email instead',
+                              style: const TextStyle(color: AppColors.bright),
+                            ),
+                          ),
+                      ],
                       if (_step == AuthStep.code) _codeFields(),
                       if (_step == AuthStep.business) _businessFields(),
                       if (_error != null)
@@ -242,6 +306,31 @@ class _AuthScreensState extends State<AuthScreens> {
       ),
     );
   }
+
+  Widget _emailLoginFields() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Email address',
+        style: TextStyle(color: AppColors.mutedOnDeep),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _email,
+        keyboardType: TextInputType.emailAddress,
+        autofillHints: const [AutofillHints.email],
+        decoration: InputDecoration(
+          hintText: 'you@example.com',
+          filled: true,
+          fillColor: AppColors.paper,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    ],
+  );
 
   Widget _phoneFields() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,7 +442,13 @@ class _AuthScreensState extends State<AuthScreens> {
               onPressed: _busy
                   ? null
                   : () => _perform(() async {
-                      await widget.gateway.sendCode(_fullPhone);
+                      if (_useEmail) {
+                        await widget.gateway.sendEmailLoginCode(
+                          _email.text.trim(),
+                        );
+                      } else {
+                        await widget.gateway.sendCode(_fullPhone);
+                      }
                       if (mounted) _startTimer();
                     }),
               child: const Text(
@@ -416,6 +511,7 @@ class _AuthScreensState extends State<AuthScreens> {
       const SizedBox(height: 22),
       TextField(
         controller: _email,
+        enabled: _verifiedEmail == null,
         keyboardType: TextInputType.emailAddress,
         decoration: const InputDecoration(
           labelText: 'Email (optional)',

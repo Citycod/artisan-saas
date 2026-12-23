@@ -10,6 +10,7 @@ class FakeAuth extends AuthGateway {
   String? trade;
   String? email;
   String? bank;
+  bool emailLoginVerified = false;
   @override
   Future<void> sendCode(String phone) async => sent.add(phone);
   @override
@@ -34,6 +35,15 @@ class FakeAuth extends AuthGateway {
   @override
   Future<void> requestEmailCode(String email) async => this.email = email;
   @override
+  Future<void> sendEmailLoginCode(String email) async => this.email = email;
+  @override
+  Future<bool> verifyEmailLogin(String email, String code) async {
+    if (code != '123456') throw const AuthFailure('Wrong email code');
+    emailLoginVerified = true;
+    return false;
+  }
+
+  @override
   Future<void> verifyEmailCode(String email, String code) async {
     if (code != '654321') throw const AuthFailure('Wrong email code');
   }
@@ -50,6 +60,14 @@ class FakeAuth extends AuthGateway {
   }
 }
 
+class EmailOnlyAuth extends FakeAuth {
+  @override
+  Future<Map<String, bool>> availableMethods() async => {
+    'email': true,
+    'phone': false,
+  };
+}
+
 void main() {
   testWidgets('phone code and business flow keeps incorrect code on screen', (
     tester,
@@ -61,6 +79,9 @@ void main() {
         home: AuthScreens(gateway: gateway, onComplete: () => completed = true),
       ),
     );
+    await tester.pump();
+    await tester.tap(find.text('Use phone instead'));
+    await tester.pump();
     await tester.enterText(find.byType(TextField).first, '08031234567');
     await tester.tap(find.text('Send code'));
     await tester.pump();
@@ -140,5 +161,66 @@ void main() {
     await tester.tap(find.text('Verify'));
     await tester.pump();
     expect(completed, isTrue);
+  });
+
+  testWidgets('email OTP signs up without requiring a phone code', (
+    tester,
+  ) async {
+    final gateway = FakeAuth();
+    var completed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScreens(gateway: gateway, onComplete: () => completed = true),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, 'musa@example.com');
+    await tester.tap(find.text('Send code'));
+    await tester.pump();
+    expect(gateway.email, 'musa@example.com');
+    await tester.enterText(find.byType(TextField).first, '123456');
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    expect(gateway.emailLoginVerified, isTrue);
+    expect(find.text('Your business'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Musa Wood Works');
+    await tester.tap(find.text('Carpenter'));
+    await tester.tap(find.text('Finish'));
+    await tester.pump();
+    expect(completed, isTrue);
+  });
+
+  testWidgets('email sign-in fits 360x640 with 1.3x text', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 640),
+            textScaler: TextScaler.linear(1.3),
+          ),
+          child: AuthScreens(gateway: FakeAuth(), onComplete: () {}),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('Enter your email\naddress'), findsOneWidget);
+  });
+
+  testWidgets('email-only service hides unavailable phone sign-in', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScreens(gateway: EmailOnlyAuth(), onComplete: () {}),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Enter your email\naddress'), findsOneWidget);
+    expect(find.text('Use phone instead'), findsNothing);
   });
 }

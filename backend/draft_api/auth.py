@@ -5,6 +5,10 @@ import json
 import os
 import re
 import secrets
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formataddr
 from datetime import datetime
 from io import BytesIO
 from datetime import timedelta, timezone
@@ -20,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from .db import get_session
 from .email_templates import verification_email
-from .tables import Artisan, AuthSession, EmailChallenge, OtpChallenge, SmsSpend, now
+from .tables import Artisan, AuthSession, EmailChallenge, EmailLoginChallenge, OtpChallenge, SmsSpend, now
 
 
 router = APIRouter()
@@ -99,23 +103,23 @@ class FakeEmailSender:
         self.sent.append((email, code))
 
 
-class ResendEmailSender:
+class GmailSmtpSender:
     def send(self, email: str, code: str) -> None:
-        key = os.getenv("RESEND_API_KEY")
-        from_email = os.getenv("RESEND_FROM_EMAIL")
-        if not key or not from_email:
+        username = os.getenv("SMTP_USERNAME")
+        password = os.getenv("SMTP_APP_PASSWORD")
+        if not username or not password:
             raise HTTPException(status_code=503, detail="Email delivery is unavailable")
         html, text = verification_email(code)
-        payload = json.dumps({"from": from_email, "to": [email],
-                              "subject": "Verify your Artisan Quote email", "html": html, "text": text}).encode()
-        request = UrlRequest("https://api.resend.com/emails", data=payload,
-                             headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
-                             method="POST")
+        message = EmailMessage()
+        message["From"] = formataddr(("Artisan Quote", username))
+        message["To"] = email
+        message["Subject"] = "Your Artisan Quote code"
+        message.set_content(text)
+        message.add_alternative(html, subtype="html")
         try:
-            with urlopen(request, timeout=10) as response:
-                result = json.load(response)
-            if not result.get("id"):
-                raise ValueError("Email rejected")
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=10) as smtp:
+                smtp.login(username, password)
+                smtp.send_message(message)
         except Exception:
             raise HTTPException(status_code=503, detail="Email delivery is unavailable") from None
 
@@ -124,16 +128,23 @@ _dev_sms = FakeSmsSender()
 _dev_email = FakeEmailSender()
 
 
+def phone_otp_enabled() -> bool:
+    if os.getenv("APP_ENV", "production") == "development":
+        return True
+    return (os.getenv("PHONE_OTP_ENABLED", "false").lower() == "true" and
+            bool(os.getenv("BULKSMS_NIGERIA_API_TOKEN") and os.getenv("BULKSMS_NIGERIA_SENDER_ID")))
+
+
 def validate_delivery_config() -> None:
     if os.getenv("APP_ENV", "production") == "development":
         return
-    if not os.getenv("BULKSMS_NIGERIA_API_TOKEN") or not os.getenv("BULKSMS_NIGERIA_SENDER_ID"):
-        raise RuntimeError("Production SMS sender is not configured")
-    if not os.getenv("RESEND_API_KEY") or not os.getenv("RESEND_FROM_EMAIL"):
-        raise RuntimeError("Production email sender is not configured")
     if len(os.getenv("AUTH_SECRET", "")) < 32:
         raise RuntimeError("AUTH_SECRET is not configured")
-    if not os.getenv("SMS_DAILY_CAP_KOBO") or not os.getenv("SMS_MAX_COST_KOBO"):
+    sms = phone_otp_enabled()
+    email = bool(os.getenv("SMTP_USERNAME") and os.getenv("SMTP_APP_PASSWORD"))
+    if not sms and not email:
+        raise RuntimeError("No production OTP delivery sender is configured")
+    if sms and (not os.getenv("SMS_DAILY_CAP_KOBO") or not os.getenv("SMS_MAX_COST_KOBO")):
         raise RuntimeError("SMS spending cap is not configured")
 
 
@@ -146,7 +157,14 @@ def get_sms_sender() -> SmsSender:
 def get_email_sender() -> EmailSender:
     if os.getenv("APP_ENV", "production") == "development":
         return _dev_email
-    return ResendEmailSender()
+    return GmailSmtpSender()
+
+
+@router.get("/auth/methods")
+def auth_methods() -> dict:
+    return {"email": os.getenv("APP_ENV", "production") == "development" or
+            bool(os.getenv("SMTP_USERNAME") and os.getenv("SMTP_APP_PASSWORD")),
+            "phone": phone_otp_enabled()}
 
 
 class PhoneRequest(BaseModel):
@@ -184,6 +202,25 @@ def normalize_email(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address")
     return email
+
+
+def email_send_limits(session: Session, email: str, ip_hash: str, current: datetime) -> None:
+    hour_ago = current - timedelta(hours=1)
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(select(func.pg_advisory_xact_lock(func.hashtext("email:" + email))))
+        session.execute(select(func.pg_advisory_xact_lock(func.hashtext("email-ip:" + ip_hash))))
+    profile_rows = session.scalars(select(EmailChallenge).where(
+        EmailChallenge.email == email, EmailChallenge.created_at >= hour_ago)).all()
+    login_rows = session.scalars(select(EmailLoginChallenge).where(
+        EmailLoginChallenge.email == email, EmailLoginChallenge.created_at >= hour_ago)).all()
+    ip_profile = session.scalar(select(func.count()).select_from(EmailChallenge).where(
+        EmailChallenge.ip_hash == ip_hash, EmailChallenge.created_at >= hour_ago))
+    ip_login = session.scalar(select(func.count()).select_from(EmailLoginChallenge).where(
+        EmailLoginChallenge.ip_hash == ip_hash, EmailLoginChallenge.created_at >= hour_ago))
+    latest = max((row.created_at for row in [*profile_rows, *login_rows]), default=None)
+    if (len(profile_rows) + len(login_rows) >= 5 or ip_profile + ip_login >= 20 or
+            latest is not None and current - _utc(latest) < timedelta(seconds=60)):
+        raise HTTPException(status_code=429, detail="Wait before requesting another code")
 
 
 def _utc(value: datetime) -> datetime:
@@ -229,6 +266,8 @@ def get_current_artisan_id(request: Request, session: Session = Depends(get_sess
 def request_otp(body: PhoneRequest, request: Request,
                 session: Session = Depends(get_session),
                 sender: SmsSender = Depends(get_sms_sender)) -> dict:
+    if not phone_otp_enabled():
+        raise HTTPException(status_code=503, detail="Phone sign-in is unavailable")
     phone = normalize_phone(body.phone)
     ip = request.client.host if request.client else "unknown"
     ip_hash = digest("ip:" + ip)
@@ -316,6 +355,52 @@ def refresh_session(body: RefreshRequest, session: Session = Depends(get_session
     return _tokens_response(access, refresh, bool(artisan.business_name and artisan.trade))
 
 
+@router.post("/auth/email/otp")
+def request_login_email_code(body: EmailRequest, request: Request,
+                             session: Session = Depends(get_session),
+                             sender: EmailSender = Depends(get_email_sender)) -> dict:
+    email = normalize_email(body.email)
+    ip_hash = digest("ip:" + (request.client.host if request.client else "unknown"))
+    current = now()
+    email_send_limits(session, email, ip_hash, current)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    session.add(EmailLoginChallenge(email=email, ip_hash=ip_hash,
+                                    code_hash=digest("email-login:" + email + ":" + code),
+                                    attempts=0, created_at=current, expires_at=current + OTP_LIFETIME))
+    session.commit()
+    sender.send(email, code)
+    return {"expires_in": 300, "resend_in": 60}
+
+
+@router.post("/auth/email/verify")
+def verify_login_email_code(body: EmailVerifyRequest,
+                            session: Session = Depends(get_session)) -> dict:
+    email = normalize_email(body.email)
+    challenge = session.scalar(select(EmailLoginChallenge).where(
+        EmailLoginChallenge.email == email
+    ).order_by(EmailLoginChallenge.created_at.desc()).with_for_update())
+    current = now()
+    if (challenge is None or challenge.consumed_at is not None or
+            _utc(challenge.expires_at) <= current or challenge.attempts >= 3):
+        raise HTTPException(status_code=400, detail="Code is invalid or expired")
+    challenge.attempts += 1
+    if not hmac.compare_digest(challenge.code_hash, digest("email-login:" + email + ":" + body.code)):
+        session.commit()
+        raise HTTPException(status_code=400, detail="Code is invalid or expired")
+    challenge.consumed_at = current
+    artisan = session.scalar(select(Artisan).where(Artisan.email == email))
+    if artisan is None:
+        artisan = Artisan(email=email, email_verified_at=current)
+        session.add(artisan)
+        session.flush()
+    row = AuthSession(artisan_id=artisan.id, token_hash="", created_at=current,
+                      expires_at=current + ACCESS_LIFETIME)
+    access, refresh = _new_tokens(row, current)
+    session.add(row)
+    session.commit()
+    return _tokens_response(access, refresh, bool(artisan.business_name and artisan.trade))
+
+
 @router.post("/auth/logout")
 def logout(request: Request, session: Session = Depends(get_session)) -> dict:
     row = session_for(request, session)
@@ -367,18 +452,7 @@ def request_email_code(body: EmailRequest, request: Request,
         raise HTTPException(status_code=409, detail="Email already in use")
     ip_hash = digest("ip:" + (request.client.host if request.client else "unknown"))
     current = now()
-    hour_ago = current - timedelta(hours=1)
-    if session.get_bind().dialect.name == "postgresql":
-        session.execute(select(func.pg_advisory_xact_lock(func.hashtext("email:" + email))))
-        session.execute(select(func.pg_advisory_xact_lock(func.hashtext("email-ip:" + ip_hash))))
-    recent = session.scalars(select(EmailChallenge).where(
-        EmailChallenge.email == email, EmailChallenge.created_at >= hour_ago
-    ).order_by(EmailChallenge.created_at.desc())).all()
-    by_ip = session.scalar(select(func.count()).select_from(EmailChallenge).where(
-        EmailChallenge.ip_hash == ip_hash, EmailChallenge.created_at >= hour_ago))
-    if (len(recent) >= 5 or by_ip >= 20 or
-            recent and current - _utc(recent[0].created_at) < timedelta(seconds=60)):
-        raise HTTPException(status_code=429, detail="Wait before requesting another code")
+    email_send_limits(session, email, ip_hash, current)
     code = f"{secrets.randbelow(1_000_000):06d}"
     session.add(EmailChallenge(artisan_id=artisan_id, email=email, ip_hash=ip_hash,
                                code_hash=digest("email:" + artisan_id + ":" + email + ":" + code),

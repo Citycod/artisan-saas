@@ -60,7 +60,7 @@ Test ẹ ọ ṣ ị ụ ɗ with tone marks and ₦.
 | --- | --- | --- | --- |
 | 01 | Splash | 4 | Greeting cycles |
 | 02–04 | Story | 4 | First launch only; add a Skip button |
-| 05–06 | Phone, code | 6 | 6-digit code, resend timer |
+| 05–06 | Email or phone, code | 6 | Email first while SMS is unavailable; phone remains an option. 6-digit code, resend timer |
 | 07 | Your business | 6 | Name, trade, optional logo |
 | 08 | Home: idle, recording, recorded, result | 4 | "See all" and cards go live in step 5 |
 | 09 | Type | 4 | |
