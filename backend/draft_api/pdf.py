@@ -4,6 +4,7 @@ from datetime import datetime
 from html import escape
 from importlib.resources import files
 from io import BytesIO
+import os
 from pathlib import Path
 
 from PIL import Image as PillowImage
@@ -41,6 +42,47 @@ def money(value: int) -> str:
 
 def safe_text(value: str | None) -> str:
     return escape(value or "")
+
+
+_ONES = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+         "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+         "seventeen", "eighteen", "nineteen")
+_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+_SCALES = ("", "thousand", "million", "billion", "trillion", "quadrillion", "quintillion")
+
+
+def _under_thousand(value: int) -> str:
+    parts = []
+    if value >= 100:
+        parts.append(f"{_ONES[value // 100]} hundred")
+        value %= 100
+    if value >= 20:
+        tens, ones = divmod(value, 10)
+        parts.append(_TENS[tens] + (f"-{_ONES[ones]}" if ones else ""))
+    elif value:
+        parts.append(_ONES[value])
+    return " ".join(parts)
+
+
+def amount_in_words(value: int) -> str:
+    """Spell a stored, whole-naira amount without asking the AI to calculate it."""
+    if value < 0 or value >= 10**21:
+        raise ValueError("Amount is outside supported whole-naira range")
+    if value == 0:
+        return "Zero naira only"
+    groups = []
+    scale = 0
+    while value:
+        value, chunk = divmod(value, 1000)
+        if chunk:
+            groups.append(" ".join(part for part in (_under_thousand(chunk), _SCALES[scale]) if part))
+        scale += 1
+    return " ".join(reversed(groups)).capitalize() + " naira only"
+
+
+def business_initials(name: str) -> str:
+    words = [word for word in name.split() if word]
+    return "".join(word[0].upper() for word in words[:3])
 
 
 def load_logo(logo_url: str | None) -> bytes | None:
@@ -86,23 +128,37 @@ def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: Quo
         buffer, pagesize=A5, leftMargin=13 * mm, rightMargin=13 * mm,
         topMargin=15 * mm, bottomMargin=17 * mm,
         title=f"{kind.title()} Q-{quote.quote_number:04d} V{version.version_number}",
-        author=artisan.business_name or "Artisan",
+        author=artisan.business_name or os.getenv("DEV_BUSINESS_NAME", "").strip() or "Artisan",
     )
     width = A5[0] - 26 * mm
     story = []
 
-    business = artisan.business_name or "Business name not set"
-    business_block = [Paragraph(safe_text(business), heading)]
-    if artisan.phone:
-        business_block.append(Paragraph(safe_text(artisan.phone), small))
+    business = artisan.business_name or os.getenv("DEV_BUSINESS_NAME", "").strip()
+    business_phone = artisan.phone or os.getenv("DEV_BUSINESS_PHONE", "").strip()
+    business_block = []
+    if business:
+        business_block.append(Paragraph(safe_text(business), heading))
+    if business_phone:
+        business_block.append(Paragraph(safe_text(business_phone), small))
     if logo_bytes:
         logo = Image(BytesIO(logo_bytes), width=18 * mm, height=18 * mm, kind="proportional")
         header = Table([[logo, business_block]], colWidths=[22 * mm, width - 22 * mm])
+    elif business:
+        initials = Paragraph(business_initials(business), ParagraphStyle(
+            "initials", parent=normal, fontSize=12, leading=16,
+            textColor=colors.white, alignment=1))
+        mark = Table([[initials]], colWidths=[18 * mm], rowHeights=[18 * mm])
+        mark.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), FOREST),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ]))
+        header = Table([[mark, business_block]], colWidths=[22 * mm, width - 22 * mm])
     else:
         header = Table([[business_block]], colWidths=[width])
     header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                                 ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
-    story.extend([header, Spacer(1, 8 * mm)])
+    if business_block or logo_bytes:
+        story.extend([header, Spacer(1, 8 * mm)])
 
     number = f"Q-{quote.quote_number:04d}"
     if kind == "invoice":
@@ -158,7 +214,14 @@ def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: Quo
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
     ]))
-    story.extend([totals, Spacer(1, 5 * mm)])
+    words_style = ParagraphStyle("words", parent=small, fontSize=8.5, leading=12, textColor=FOREST)
+    story.extend([
+        totals,
+        Spacer(1, 2 * mm),
+        Paragraph("AMOUNT IN WORDS", label),
+        Paragraph(safe_text(amount_in_words(version.total)), words_style),
+        Spacer(1, 5 * mm),
+    ])
 
     if extracted.materials_and_finish:
         story.append(Paragraph("MATERIALS AND FINISH", label))

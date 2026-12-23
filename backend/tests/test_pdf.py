@@ -5,7 +5,7 @@ from PIL import Image as PillowImage
 from pypdf import PdfReader
 from reportlab.pdfbase import pdfmetrics
 
-from draft_api.pdf import FONT, make_pdf, register_font
+from draft_api.pdf import FONT, make_pdf, register_font, amount_in_words
 from draft_api.tables import Artisan, Customer, Quote, QuoteVersion
 
 
@@ -95,3 +95,62 @@ def test_pdf_refuses_inconsistent_stored_total():
         assert "inconsistent" in str(exc)
     else:
         raise AssertionError("PDF accepted an inconsistent total")
+
+
+def test_amount_in_words_is_computed_for_large_values():
+    assert amount_in_words(0) == "Zero naira only"
+    assert amount_in_words(2_500_000) == "Two million five hundred thousand naira only"
+    assert amount_in_words(1_234_567_890_123) == (
+        "One trillion two hundred thirty-four billion five hundred sixty-seven million "
+        "eight hundred ninety thousand one hundred twenty-three naira only"
+    )
+
+
+def test_invoice_uses_dev_business_identity_and_initials_without_logo(monkeypatch):
+    monkeypatch.setenv("DEV_BUSINESS_NAME", "Bright Oaks Works")
+    monkeypatch.setenv("DEV_BUSINESS_PHONE", "+234 800 111 2222")
+    artisan, customer, quote, version = document()
+    artisan.business_name = None
+    artisan.phone = None
+    content = make_pdf(artisan=artisan, customer=customer, quote=quote, version=version,
+                       kind="invoice", issued_at=datetime(2026, 12, 22, tzinfo=timezone.utc))
+    text = PdfReader(BytesIO(content)).pages[0].extract_text()
+    assert "Bright Oaks Works" in text
+    assert "+234 800 111 2222" in text
+    assert "BOW" in text
+    assert "Two million five hundred thousand naira only" in text
+    assert "Business name not set" not in text
+
+
+def test_invoice_hides_empty_optional_blocks(monkeypatch):
+    monkeypatch.delenv("DEV_BUSINESS_NAME", raising=False)
+    monkeypatch.delenv("DEV_BUSINESS_PHONE", raising=False)
+    artisan, customer, quote, version = document()
+    artisan.phone = None
+    version.payload["workmanship"] = None
+    version.payload["transport"] = None
+    version.payload["materials_and_finish"] = []
+    version.total = 2_000_000
+    content = make_pdf(artisan=artisan, customer=customer, quote=quote, version=version,
+                       kind="invoice", issued_at=datetime(2026, 12, 22, tzinfo=timezone.utc))
+    text = PdfReader(BytesIO(content)).pages[0].extract_text()
+    for heading in ("Workmanship", "Transport", "MATERIALS AND FINISH"):
+        assert heading not in text
+
+
+def test_invoice_long_names_and_many_items_paginate():
+    items = [{"description": "Custom cabinet " + "long finish " * 8 + str(i),
+              "quantity": 1, "unit": "piece", "unit_price": 10_000, "amount": None}
+             for i in range(70)]
+    artisan, customer, quote, version = document(items=items)
+    artisan.business_name = "Very Long Furniture and Restoration Workshop Name " * 3
+    customer.name = "Customer with a Very Long Name " * 4
+    version.payload["customer_name"] = customer.name
+    content = make_pdf(artisan=artisan, customer=customer, quote=quote, version=version,
+                       kind="invoice", issued_at=datetime(2026, 12, 22, tzinfo=timezone.utc))
+    reader = PdfReader(BytesIO(content))
+    assert len(reader.pages) > 1
+    combined = "\n".join(page.extract_text() for page in reader.pages)
+    assert "Custom cabinet" in combined
+    assert "Customer with a Very Long Name" in combined
+    assert "One million two hundred thousand naira only" in combined
