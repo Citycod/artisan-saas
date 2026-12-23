@@ -53,7 +53,7 @@ def test_long_item_list_continues_on_more_pages():
     assert "Cabinet 0" in all_text
     assert "Cabinet 69" in all_text
     assert "₦1,200,000" in all_text
-    assert "ITEM" in reader.pages[1].extract_text()
+    assert "Description" in reader.pages[1].extract_text()
 
 
 def test_yoruba_and_naira_glyphs_are_in_embedded_font():
@@ -120,6 +120,9 @@ def test_invoice_uses_dev_business_identity_and_initials_without_logo(monkeypatc
     assert "BOW" in text
     assert "Two million five hundred thousand naira only" in text
     assert "Business name not set" not in text
+    assert "Items subtotal" in text
+    assert "BILL TO" in text
+    assert "Quote ref." in text
 
 
 def test_invoice_hides_empty_optional_blocks(monkeypatch):

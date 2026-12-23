@@ -9,13 +9,13 @@ from pathlib import Path
 
 from PIL import Image as PillowImage
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A5
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Image, LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, KeepTogether, LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .calculator import calculate
 from .models import ExtractedDraft
@@ -119,9 +119,11 @@ def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: Quo
     label = ParagraphStyle("label", parent=normal, fontSize=8, leading=11, textColor=MUTED)
     right = ParagraphStyle("right", parent=normal, alignment=TA_RIGHT)
     right_small = ParagraphStyle("right_small", parent=small, alignment=TA_RIGHT)
-    heading = ParagraphStyle("heading", parent=normal, fontSize=18, leading=22, textColor=FOREST)
-    title = ParagraphStyle("title", parent=normal, fontSize=14, leading=18, textColor=LEAF)
-    total_style = ParagraphStyle("total", parent=right, fontSize=16, leading=20, textColor=LEAF)
+    heading = ParagraphStyle("heading", parent=normal, fontSize=13, leading=17, textColor=FOREST)
+    title = ParagraphStyle("title", parent=right, fontSize=17, leading=22, textColor=LEAF)
+    white = ParagraphStyle("white", parent=small, textColor=colors.white)
+    white_right = ParagraphStyle("white_right", parent=white, alignment=TA_RIGHT)
+    total_style = ParagraphStyle("total", parent=white_right, fontSize=15, leading=20)
 
     buffer = BytesIO()
     doc = SimpleDocTemplate(
@@ -138,50 +140,69 @@ def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: Quo
     business_block = []
     if business:
         business_block.append(Paragraph(safe_text(business), heading))
+    if artisan.trade:
+        business_block.append(Paragraph(safe_text(artisan.trade), small))
     if business_phone:
         business_block.append(Paragraph(safe_text(business_phone), small))
     if logo_bytes:
         logo = Image(BytesIO(logo_bytes), width=18 * mm, height=18 * mm, kind="proportional")
-        header = Table([[logo, business_block]], colWidths=[22 * mm, width - 22 * mm])
+        header = Table([[logo, business_block]], colWidths=[22 * mm, width * .55 - 22 * mm])
     elif business:
         initials = Paragraph(business_initials(business), ParagraphStyle(
             "initials", parent=normal, fontSize=12, leading=16,
-            textColor=colors.white, alignment=1))
+            textColor=colors.white, alignment=TA_CENTER))
         mark = Table([[initials]], colWidths=[18 * mm], rowHeights=[18 * mm])
         mark.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), FOREST),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ]))
-        header = Table([[mark, business_block]], colWidths=[22 * mm, width - 22 * mm])
+        header = Table([[mark, business_block]], colWidths=[22 * mm, width * .55 - 22 * mm])
     else:
-        header = Table([[business_block]], colWidths=[width])
+        header = Table([[business_block]], colWidths=[width * .55])
     header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                                 ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
-    if business_block or logo_bytes:
-        story.extend([header, Spacer(1, 8 * mm)])
-
     number = f"Q-{quote.quote_number:04d}"
     if kind == "invoice":
         number = f"INV-{quote.quote_number:04d}-V{version.version_number}"
+    meta = [
+        Paragraph(kind.upper(), title),
+        Paragraph(f"No. {safe_text(number)}", right_small),
+        Paragraph(f"Date {issued_at:%d %b %Y}", right_small),
+        Paragraph(f"Version {version.version_number}", right_small),
+    ]
+    if kind == "invoice":
+        meta.append(Paragraph(f"Quote ref. Q-{quote.quote_number:04d}", right_small))
+    page_header = Table([[header if business_block or logo_bytes else "", meta]],
+                        colWidths=[width * .55, width * .45])
+    page_header.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    rule = Table([[""]], colWidths=[width], rowHeights=[.5 * mm])
+    rule.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), FOREST)]))
     story.extend([
-        Paragraph(kind.upper(), title), Spacer(1, 2 * mm),
-        Paragraph(f"{safe_text(number)} · Version {version.version_number}", normal),
-        Paragraph(f"Date: {issued_at:%d %b %Y}", small),
+        page_header, Spacer(1, 3 * mm), rule,
         Spacer(1, 5 * mm),
-        Paragraph("CUSTOMER", label), Paragraph(safe_text(customer.name), normal),
+        Paragraph("BILL TO" if kind == "invoice" else "QUOTATION FOR", label),
+        Paragraph(safe_text(customer.name), heading),
         Spacer(1, 6 * mm),
     ])
 
-    item_width = width - (37 + 60 + 70) * mm / 3
-    col_widths = [item_width, 37 * mm / 3, 60 * mm / 3, 70 * mm / 3]
-    rows = [[Paragraph("ITEM", small), Paragraph("QTY", small),
-             Paragraph("UNIT PRICE", right_small), Paragraph("AMOUNT", right_small)]]
-    for item in extracted.items:
-        amount = item.amount if item.amount is not None else int(item.quantity * item.unit_price)
+    col_widths = [width * .06, width * .44, width * .10, width * .18, width * .22]
+    rows = [[Paragraph("#", white), Paragraph("Description", white),
+             Paragraph("Qty", white), Paragraph("Unit price", white_right),
+             Paragraph("Amount", white_right)]]
+    subtotal = 0
+    for index, item in enumerate(checked.items, start=1):
+        amount = item.line_total
+        assert amount is not None
+        subtotal += amount
         quantity = f"{item.quantity:g}" if item.quantity is not None else "—"
         if item.unit:
             quantity += f" {item.unit}"
         rows.append([
+            Paragraph(str(index), small),
             Paragraph(safe_text(item.description), normal),
             Paragraph(safe_text(quantity), small),
             Paragraph(money(item.unit_price) if item.unit_price is not None else "—", right_small),
@@ -189,9 +210,9 @@ def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: Quo
         ])
     table = LongTable(rows, colWidths=col_widths, repeatRows=1, hAlign="LEFT")
     table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), PALE),
+        ("BACKGROUND", (0, 0), (-1, 0), FOREST),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PALE]),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, 0), 0.5, LINE),
         ("LINEBELOW", (0, 1), (-1, -1), 0.3, LINE),
         ("LEFTPADDING", (0, 0), (-1, -1), 4),
         ("RIGHTPADDING", (0, 0), (-1, -1), 4),
@@ -200,26 +221,40 @@ def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: Quo
     ]))
     story.extend([table, Spacer(1, 5 * mm)])
 
-    summary = []
+    summary = [[Paragraph("Items subtotal", normal), Paragraph(money(subtotal), right)]]
     if extracted.workmanship is not None:
         summary.append([Paragraph("Workmanship", normal), Paragraph(money(extracted.workmanship), right)])
     if extracted.transport is not None:
         summary.append([Paragraph("Transport", normal), Paragraph(money(extracted.transport), right)])
-    summary.append([Paragraph("TOTAL", normal), Paragraph(money(version.total), total_style)])
-    totals = Table(summary, colWidths=[width * 0.5, width * 0.5])
+    totals = Table(summary, colWidths=[width * .72, width * .28])
     totals.setStyle(TableStyle([
-        ("LINEABOVE", (0, -1), (-1, -1), 1, LEAF),
         ("TOPPADDING", (0, 0), (-1, -1), 6),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
     ]))
+    total_bar = Table([[Paragraph("TOTAL", white), Paragraph(money(version.total), total_style)]],
+                      colWidths=[width * .5, width * .5])
+    total_bar.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), FOREST),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
     words_style = ParagraphStyle("words", parent=small, fontSize=8.5, leading=12, textColor=FOREST)
+    words_box = Table([[
+        [Paragraph("AMOUNT IN WORDS", label),
+         Paragraph(safe_text(amount_in_words(version.total)), words_style)]
+    ]], colWidths=[width])
+    words_box.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), PALE),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
     story.extend([
-        totals,
-        Spacer(1, 2 * mm),
-        Paragraph("AMOUNT IN WORDS", label),
-        Paragraph(safe_text(amount_in_words(version.total)), words_style),
+        KeepTogether([totals, Spacer(1, 1 * mm), total_bar,
+                      Spacer(1, 4 * mm), words_box]),
         Spacer(1, 5 * mm),
     ])
 
@@ -234,7 +269,8 @@ def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: Quo
         canvas.line(13 * mm, 13 * mm, A5[0] - 13 * mm, 13 * mm)
         canvas.setFont(FONT, 7)
         canvas.setFillColor(MUTED)
-        canvas.drawRightString(A5[0] - 13 * mm, 9 * mm, f"Page {document.page}")
+        canvas.drawString(13 * mm, 9 * mm, "Thank you for your business.")
+        canvas.drawRightString(A5[0] - 13 * mm, 9 * mm, f"{number} · Page {document.page}")
         canvas.restoreState()
 
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
