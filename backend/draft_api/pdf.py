@@ -4,7 +4,6 @@ from datetime import datetime
 from html import escape
 from importlib.resources import files
 from io import BytesIO
-import os
 from pathlib import Path
 
 from PIL import Image as PillowImage
@@ -130,13 +129,13 @@ def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: Quo
         buffer, pagesize=A5, leftMargin=13 * mm, rightMargin=13 * mm,
         topMargin=15 * mm, bottomMargin=17 * mm,
         title=f"{kind.title()} Q-{quote.quote_number:04d} V{version.version_number}",
-        author=artisan.business_name or os.getenv("DEV_BUSINESS_NAME", "").strip() or "Artisan",
+        author=artisan.business_name or "Artisan",
     )
     width = A5[0] - 26 * mm
     story = []
 
-    business = artisan.business_name or os.getenv("DEV_BUSINESS_NAME", "").strip()
-    business_phone = artisan.phone or os.getenv("DEV_BUSINESS_PHONE", "").strip()
+    business = artisan.business_name or "Artisan"
+    business_phone = artisan.phone or ""
     business_block = []
     if business:
         business_block.append(Paragraph(safe_text(business), heading))

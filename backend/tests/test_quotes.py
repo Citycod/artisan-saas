@@ -212,6 +212,7 @@ def setup(test_session_factory):
     app.dependency_overrides[get_session] = test_session_factory
     app.dependency_overrides[get_extractor] = lambda: fake
     app.dependency_overrides[get_revision_extractor] = lambda: fake
+    app.dependency_overrides[get_current_artisan_id] = lambda: "00000000-0000-0000-0000-000000000001"
     with TestClient(app) as client:
         yield client, fake
     app.dependency_overrides.clear()

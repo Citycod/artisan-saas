@@ -106,7 +106,7 @@ def test_amount_in_words_is_computed_for_large_values():
     )
 
 
-def test_invoice_uses_dev_business_identity_and_initials_without_logo(monkeypatch):
+def test_invoice_ignores_development_identity_after_sign_in(monkeypatch):
     monkeypatch.setenv("DEV_BUSINESS_NAME", "Bright Oaks Works")
     monkeypatch.setenv("DEV_BUSINESS_PHONE", "+234 800 111 2222")
     artisan, customer, quote, version = document()
@@ -115,9 +115,9 @@ def test_invoice_uses_dev_business_identity_and_initials_without_logo(monkeypatc
     content = make_pdf(artisan=artisan, customer=customer, quote=quote, version=version,
                        kind="invoice", issued_at=datetime(2026, 12, 22, tzinfo=timezone.utc))
     text = PdfReader(BytesIO(content)).pages[0].extract_text()
-    assert "Bright Oaks Works" in text
-    assert "+234 800 111 2222" in text
-    assert "BOW" in text
+    assert "Bright Oaks Works" not in text
+    assert "+234 800 111 2222" not in text
+    assert "Artisan" in text
     assert "Two million five hundred thousand naira only" in text
     assert "Business name not set" not in text
     assert "Items subtotal" in text

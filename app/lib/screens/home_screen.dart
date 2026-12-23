@@ -30,6 +30,8 @@ class HomeScreen extends StatefulWidget {
     this.quoteGateway,
     this.pdfSharer,
     this.initialRecordingPath,
+    this.onLogout,
+    this.onProfile,
   });
   final HomeVisualState initialState;
   final DraftGateway? gateway;
@@ -37,6 +39,8 @@ class HomeScreen extends StatefulWidget {
   final QuoteGateway? quoteGateway;
   final PdfSharer? pdfSharer;
   final String? initialRecordingPath;
+  final Future<void> Function()? onLogout;
+  final VoidCallback? onProfile;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -280,7 +284,10 @@ class _HomeScreenState extends State<HomeScreen>
                       padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                       child: Column(
                         children: [
-                          const _Header(),
+                          _Header(
+                            onLogout: widget.onLogout,
+                            onProfile: widget.onProfile,
+                          ),
                           SizedBox(height: compact ? 16 : 28),
                           Text(
                             switch (_state) {
@@ -525,7 +532,9 @@ class _HomeScreenState extends State<HomeScreen>
 }
 
 class _Header extends StatelessWidget {
-  const _Header();
+  const _Header({this.onLogout, this.onProfile});
+  final Future<void> Function()? onLogout;
+  final VoidCallback? onProfile;
   @override
   Widget build(BuildContext context) => Row(
     children: [
@@ -550,6 +559,29 @@ class _Header extends StatelessWidget {
           Text('Artisan', style: AppTheme.text(16, weight: FontWeight.w800)),
         ],
       ),
+      if (onLogout != null || onProfile != null) ...[
+        const Spacer(),
+        PopupMenuButton<String>(
+          tooltip: 'Account',
+          icon: const Icon(
+            Icons.account_circle_outlined,
+            color: AppColors.paper,
+          ),
+          onSelected: (value) {
+            if (value == 'logout') onLogout!();
+            if (value == 'profile') onProfile!();
+          },
+          itemBuilder: (_) => [
+            if (onProfile != null)
+              const PopupMenuItem(
+                value: 'profile',
+                child: Text('Your business'),
+              ),
+            if (onLogout != null)
+              const PopupMenuItem(value: 'logout', child: Text('Log out')),
+          ],
+        ),
+      ],
     ],
   );
 }

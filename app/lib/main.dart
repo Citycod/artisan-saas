@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/capture_device.dart';
+import 'data/auth_api.dart';
 import 'data/draft_api.dart';
 import 'data/shared_input.dart';
 import 'screens/home_screen.dart';
+import 'screens/auth_screens.dart';
 import 'navigation/capture_route_observer.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/type_snap_screens.dart';
@@ -17,15 +19,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = SharedPreferencesAsync();
   final onboarded = await preferences.getBool('onboarding_complete') ?? false;
+  await AuthSessionStore.instance.load();
   runApp(
     ArtisanQuoteApp(
       onboarded: onboarded,
       saveOnboarding: () => preferences.setBool('onboarding_complete', true),
+      requireAuth: true,
     ),
   );
 }
 
-enum _RouteStage { splash, story, home }
+enum _RouteStage { splash, story, auth, home }
 
 class ArtisanQuoteApp extends StatefulWidget {
   const ArtisanQuoteApp({
@@ -33,11 +37,15 @@ class ArtisanQuoteApp extends StatefulWidget {
     required this.onboarded,
     required this.saveOnboarding,
     this.shareInbox,
+    this.requireAuth = false,
+    this.authGateway,
   });
 
   final bool onboarded;
   final Future<void> Function() saveOnboarding;
   final ShareInbox? shareInbox;
+  final bool requireAuth;
+  final AuthGateway? authGateway;
 
   @override
   State<ArtisanQuoteApp> createState() => _ArtisanQuoteAppState();
@@ -52,6 +60,9 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
   SharedInput? _pendingShared;
   HttpDraftGateway? _sharedGateway;
   PhoneCaptureDevice? _sharedDevice;
+  late final AuthGateway _auth = widget.authGateway ?? HttpAuthGateway();
+  AuthStep _authStep = AuthStep.phone;
+  bool _entering = false;
 
   @override
   void initState() {
@@ -60,9 +71,8 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
     unawaited(_inbox.start());
     if (widget.onboarded) {
       Future<void>.delayed(const Duration(milliseconds: 1100), () {
-        if (mounted) {
-          setState(() => _stage = _RouteStage.home);
-          _deliverShared();
+        if (mounted && _stage == _RouteStage.splash) {
+          unawaited(_enterAfterSplash());
         }
       });
     }
@@ -74,6 +84,9 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
     if (widget.shareInbox == null) unawaited(_inbox.dispose());
     _sharedGateway?.dispose();
     _sharedDevice?.dispose();
+    if (widget.authGateway == null && _auth is HttpAuthGateway) {
+      _auth.dispose();
+    }
     super.dispose();
   }
 
@@ -121,8 +134,36 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
   Future<void> _finishStory() async {
     await widget.saveOnboarding();
     if (mounted) {
-      setState(() => _stage = _RouteStage.home);
-      _deliverShared();
+      await _enterAfterSplash();
+    }
+  }
+
+  Future<void> _enterAfterSplash() async {
+    if (_entering) return;
+    _entering = true;
+    try {
+      if (!widget.requireAuth) {
+        setState(() => _stage = _RouteStage.home);
+        _deliverShared();
+        return;
+      }
+      if (AuthSessionStore.instance.token != null) {
+        try {
+          final profile = await _auth.profile();
+          if (!mounted) return;
+          if (profile['business_name'] != null && profile['trade'] != null) {
+            setState(() => _stage = _RouteStage.home);
+            _deliverShared();
+            return;
+          }
+          _authStep = AuthStep.business;
+        } catch (_) {
+          await AuthSessionStore.instance.clear();
+        }
+      }
+      if (mounted) setState(() => _stage = _RouteStage.auth);
+    } finally {
+      _entering = false;
     }
   }
 
@@ -135,10 +176,13 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
     theme: AppTheme.light,
     home: switch (_stage) {
       _RouteStage.splash => SplashScreen(
-        onStart: () => setState(
-          () =>
-              _stage = widget.onboarded ? _RouteStage.home : _RouteStage.story,
-        ),
+        onStart: () {
+          if (widget.onboarded) {
+            unawaited(_enterAfterSplash());
+          } else {
+            setState(() => _stage = _RouteStage.story);
+          }
+        },
       ),
       _RouteStage.story => PopScope(
         canPop: false,
@@ -164,7 +208,40 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
           },
         ),
       ),
-      _RouteStage.home => const HomeScreen(),
+      _RouteStage.auth => AuthScreens(
+        gateway: _auth,
+        initialStep: _authStep,
+        onComplete: () {
+          setState(() => _stage = _RouteStage.home);
+          _deliverShared();
+        },
+      ),
+      _RouteStage.home => HomeScreen(
+        onProfile: widget.requireAuth
+            ? () {
+                _navigator.currentState?.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProfileScreen(gateway: _auth),
+                  ),
+                );
+              }
+            : null,
+        onLogout: widget.requireAuth
+            ? () async {
+                try {
+                  await _auth.logout();
+                } catch (_) {
+                  await AuthSessionStore.instance.clear();
+                }
+                if (mounted) {
+                  setState(() {
+                    _authStep = AuthStep.phone;
+                    _stage = _RouteStage.auth;
+                  });
+                }
+              }
+            : null,
+      ),
     },
   );
 }

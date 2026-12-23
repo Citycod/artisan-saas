@@ -5,6 +5,7 @@ from draft_api.extractor import ProviderFailure
 from draft_api.db import get_session
 from draft_api.main import app, get_extractor
 from draft_api.models import ExtractedDraft
+from draft_api.storage import get_current_artisan_id
 
 
 def draft(**changes):
@@ -40,6 +41,7 @@ def client(test_session_factory):
     fake = FakeExtractor()
     app.dependency_overrides[get_extractor] = lambda: fake
     app.dependency_overrides[get_session] = test_session_factory
+    app.dependency_overrides[get_current_artisan_id] = lambda: "00000000-0000-0000-0000-000000000001"
     with TestClient(app) as test_client:
         yield test_client, fake
     app.dependency_overrides.clear()

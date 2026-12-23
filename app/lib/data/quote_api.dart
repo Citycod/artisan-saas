@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 
 import 'draft_api.dart';
+import 'auth_api.dart';
 
 class QuoteFailure implements Exception {
   const QuoteFailure();
@@ -130,6 +131,7 @@ class HttpQuoteGateway implements QuoteGateway {
 
   Future<http.Response> _request(http.BaseRequest request) async {
     try {
+      AuthSessionStore.instance.authorize(request);
       final stream = await _client.send(request).timeout(_timeout);
       final response = await http.Response.fromStream(stream).timeout(_timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {

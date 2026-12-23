@@ -1,17 +1,10 @@
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from .auth import get_current_artisan_id
 from .calculator import calculate
 from .models import DraftResponse, ExtractedDraft
 from .tables import Artisan, Draft, Quote
-
-
-DEV_ARTISAN_ID = "00000000-0000-0000-0000-000000000001"
-
-
-def get_current_artisan_id() -> str:
-    """One local artisan until Step 6 replaces this dependency with sign-in."""
-    return DEV_ARTISAN_ID
 
 
 def ensure_artisan(session: Session, artisan_id: str) -> None:

@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .calculator import calculate
+from .auth import router as auth_router
 from .db import get_session
 from .extractor import Extractor, GeminiExtractor, ProviderFailure, RevisionExtractor
 from .media import MAX_FILE_BYTES, MAX_TEXT_CHARS, UnsupportedMedia, detect_media
@@ -17,6 +18,7 @@ from .tables import Artisan, Customer, Draft, Invoice, Quote, QuoteVersion, Wron
 
 
 app = FastAPI(title="Artisan draft API", version="0.1.0")
+app.include_router(auth_router)
 
 
 class DraftPatch(BaseModel):
@@ -273,7 +275,7 @@ def pdf_response(session: Session, quote: Quote, version: QuoteVersion, *,
     try:
         content = make_pdf(
             artisan=artisan, customer=customer, quote=quote, version=version,
-            kind=kind, issued_at=issued_at, logo_bytes=load_logo(artisan.logo_url),
+            kind=kind, issued_at=issued_at, logo_bytes=artisan.logo_bytes or load_logo(artisan.logo_url),
         )
     except ValueError:
         raise HTTPException(status_code=409, detail="Quote version cannot be printed") from None
