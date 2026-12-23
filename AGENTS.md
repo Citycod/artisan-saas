@@ -1,4 +1,4 @@
-# Artisan quotation app (name to be decided)
+# Artisan Quote
 
 ## Product
 A mobile app for Nigerian artisans of every trade, with or without formal
@@ -7,11 +7,12 @@ professional quotation or invoice that the artisan shares from his own WhatsApp.
 
 ## Stack
 - Mobile: Flutter, Android first (`/app`)
-- Backend: Python, FastAPI, PostgreSQL (`/backend`)
+- Backend: Python, FastAPI, Neon PostgreSQL (`/backend`)
 - AI runs only on the backend. No AI keys in the app.
+- Authentication is owned by FastAPI and PostgreSQL. Do not add Neon Auth.
 
 ## MVP scope
-- Phone number and OTP sign-up
+- One phone OTP flow for sign-up and login; optional verified email
 - Home capture actions: Talk, Snap, Type and Screenshot; My quotes arrives in Step 5
 - Voice, text, photo and screenshot input
 - Sharing into the app from WhatsApp
@@ -30,7 +31,7 @@ bot, admin dashboard. Do not add them, not even as stubs.
 3. Money is stored as whole naira integers.
 4. Nothing becomes a quote or gets shared until the artisan confirms it.
 5. A revision creates a new version. Old versions are never overwritten.
-6. Never log audio, images, transcripts, names or phone numbers.
+6. Never log audio, images, transcripts, names, phone numbers, emails, codes or tokens.
 7. Secrets come from environment variables and are never committed.
 
 ## Build order
@@ -42,13 +43,19 @@ bot, admin dashboard. Do not add them, not even as stubs.
 6. OTP sign-up and per-artisan access control
 7. Deploy and tester build
 
-## Current Step 5 Home and quotes
+## Current Home and quotes
 - Idle shows the Talk circle, Snap, Type and Screenshot. The quotes panel loads two recent confirmed quotes from `GET /quotes`; See all opens My quotes.
 - Listening records microphone audio; tapping Done stops it. Hiding the screen or backgrounding the app also stops recording.
 - Recorded offers Hear am, Send am and Talk again. A failed upload keeps the source for retry.
 - A ready draft shows a result receipt using backend totals, then Check. Missing information opens the one-question screen first.
 - Quote view shows stored versions, invoice creation and PDF sharing. A quote is marked Sent only after the artisan confirms sending it.
-- The UI follows `docs/DESIGN.md` and `docs/design/screens/`. Hosting and login remain later steps.
+- The UI follows `docs/DESIGN.md` and `docs/design/screens/`.
+
+## Step 6 authentication
+- FastAPI sends six-digit phone codes through BulkSMS Nigeria. A fake sender is allowed only with `APP_ENV=development`; production startup requires BulkSMS Nigeria, Resend, an auth secret, and an SMS budget.
+- Phone and optional email codes are keyed hashes, expire in five minutes, allow three attempts, and are single-use. Resend wait is 60 seconds; per-destination and IP limits apply. SMS sends also reserve a maximum per-message cost against a daily cap.
+- Access tokens expire in 15 minutes. A hashed refresh token rotates on use and expires after 30 days. Logout revokes the session. Flutter stores both tokens in secure storage and exposes session and profile through provider `ChangeNotifier`.
+- All protected routes use the signed-in artisan. Profile holds business name, trade, optional verified email, optional complete bank details, and a private logo.
 
 ## How to work
 - Do only the current step. If something is unclear or out of scope, ask.

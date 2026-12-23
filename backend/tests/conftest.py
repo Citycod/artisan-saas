@@ -9,6 +9,11 @@ from draft_api.db import Base
 import draft_api.tables  # noqa: F401
 
 
+@pytest.fixture(autouse=True)
+def local_delivery_config(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+
+
 @pytest.fixture
 def test_session_factory():
     """Use a rollback-isolated real PostgreSQL connection when requested."""

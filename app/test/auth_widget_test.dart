@@ -3,11 +3,13 @@ import 'package:artisan_quote/screens/auth_screens.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-class FakeAuth implements AuthGateway {
+class FakeAuth extends AuthGateway {
   final sent = <String>[];
   int verifies = 0;
   String? name;
   String? trade;
+  String? email;
+  String? bank;
   @override
   Future<void> sendCode(String phone) async => sent.add(phone);
   @override
@@ -29,6 +31,23 @@ class FakeAuth implements AuthGateway {
   Future<void> uploadLogo(String path) async {}
   @override
   Future<void> logout() async {}
+  @override
+  Future<void> requestEmailCode(String email) async => this.email = email;
+  @override
+  Future<void> verifyEmailCode(String email, String code) async {
+    if (code != '654321') throw const AuthFailure('Wrong email code');
+  }
+
+  @override
+  Future<void> saveBank(
+    String name,
+    String trade,
+    String bank,
+    String holder,
+    String number,
+  ) async {
+    this.bank = bank;
+  }
 }
 
 void main() {
@@ -91,5 +110,35 @@ void main() {
       );
       expect(tester.takeException(), isNull, reason: '$step overflowed');
     }
+  });
+
+  testWidgets('optional email at sign-up requires its verification code', (
+    tester,
+  ) async {
+    final gateway = FakeAuth();
+    var completed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScreens(
+          gateway: gateway,
+          initialStep: AuthStep.business,
+          onComplete: () => completed = true,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, 'Musa Wood Works');
+    await tester.tap(find.text('Carpenter'));
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Email (optional)'),
+      'musa@example.com',
+    );
+    await tester.tap(find.text('Finish'));
+    await tester.pump();
+    expect(gateway.email, 'musa@example.com');
+    expect(completed, isFalse);
+    await tester.enterText(find.widgetWithText(TextField, 'Code'), '654321');
+    await tester.tap(find.text('Verify'));
+    await tester.pump();
+    expect(completed, isTrue);
   });
 }

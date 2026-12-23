@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+
 import 'auth_api.dart';
 
 class UploadFailure implements Exception {
@@ -176,6 +177,7 @@ class HttpDraftGateway implements DraftGateway {
     String method = 'POST',
   }) async {
     try {
+      await AuthSessionStore.instance.ensureFresh(_baseUri, _client);
       final request = http.MultipartRequest(method, _uri(path));
       AuthSessionStore.instance.authorize(request);
       if (text != null) request.fields['text'] = text;
@@ -199,6 +201,7 @@ class HttpDraftGateway implements DraftGateway {
     Map<String, dynamic> body,
   ) async {
     try {
+      await AuthSessionStore.instance.ensureFresh(_baseUri, _client);
       final request = http.Request(method, _uri(path))
         ..headers['content-type'] = 'application/json'
         ..body = jsonEncode(body);

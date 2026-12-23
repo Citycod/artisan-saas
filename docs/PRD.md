@@ -64,6 +64,8 @@ The first release covers quoting and revising; payments and progress tracking fo
 
 The proposed build is a Flutter app (Android first) with all AI processing on our server. This lets us change speech models without releasing an app update.
 
+Authentication runs in FastAPI with Neon PostgreSQL, without Neon Auth. One phone OTP flow handles both sign-up and login. BulkSMS Nigeria delivers phone codes, and Resend delivers optional email verification codes. Both are six digits, stored as keyed hashes, expire after five minutes, permit three attempts, and are single-use. A 60-second resend wait, per-number or email and IP limits, and a daily SMS budget protect delivery. Access tokens live for 15 minutes; rotating refresh tokens live for 30 days and are stored hashed. Logout revokes the session. The Android app keeps tokens in secure storage and uses provider `ChangeNotifier` for session and profile state. Protected records are scoped to the signed-in artisan. Business name and trade are required for new artisans; email, bank details and logo are optional.
+
 | Part | Proposal |
 | --- | --- |
 | Mobile app | Flutter |
@@ -77,7 +79,7 @@ The proposed build is a Flutter app (Android first) with all AI processing on ou
 
 | Record | Key fields |
 | --- | --- |
-| Artisan | phone, business name, trade, logo, plan |
+| Artisan | phone, business name, trade, optional verified email, logo, optional bank details, plan |
 | Customer | name, phone, artisan |
 | Quote | number, customer, status, current version |
 | Quote version | line items, workmanship, transport, notes, total |
@@ -88,7 +90,9 @@ The proposed build is a Flutter app (Android first) with all AI processing on ou
 
 | Call | Purpose |
 | --- | --- |
-| `POST /auth/otp` and `/auth/verify` | Sign in |
+| `POST /auth/otp` and `/auth/verify` | One phone sign-up and login flow |
+| `POST /auth/refresh` and `/auth/logout` | Rotate refresh credentials and revoke sessions |
+| `POST /profile/email/otp` and `/profile/email/verify` | Verify an optional email address |
 | `POST /drafts` | Turn voice, text or photo into a draft |
 | `PATCH /drafts/{id}` | Correct a draft |
 | `POST /quotes` | Confirm a draft and create the PDF |

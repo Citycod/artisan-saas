@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:provider/provider.dart';
 
 import 'data/capture_device.dart';
 import 'data/auth_api.dart';
+import 'data/session_profile_model.dart';
 import 'data/draft_api.dart';
 import 'data/shared_input.dart';
 import 'screens/home_screen.dart';
@@ -61,6 +63,7 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
   HttpDraftGateway? _sharedGateway;
   PhoneCaptureDevice? _sharedDevice;
   late final AuthGateway _auth = widget.authGateway ?? HttpAuthGateway();
+  late final SessionProfileModel _sessionProfile = SessionProfileModel(_auth);
   AuthStep _authStep = AuthStep.phone;
   bool _entering = false;
 
@@ -87,6 +90,7 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
     if (widget.authGateway == null && _auth is HttpAuthGateway) {
       _auth.dispose();
     }
+    _sessionProfile.dispose();
     super.dispose();
   }
 
@@ -150,6 +154,8 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
       if (AuthSessionStore.instance.token != null) {
         try {
           final profile = await _auth.profile();
+          _sessionProfile.profile = profile;
+          _sessionProfile.signedInNow();
           if (!mounted) return;
           if (profile['business_name'] != null && profile['trade'] != null) {
             setState(() => _stage = _RouteStage.home);
@@ -167,81 +173,88 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
     }
   }
 
+  Future<void> _logout() async {
+    try {
+      await _auth.logout();
+    } catch (_) {
+      await AuthSessionStore.instance.clear();
+    }
+    await _sessionProfile.signedOut();
+    if (mounted) {
+      setState(() {
+        _authStep = AuthStep.phone;
+        _stage = _RouteStage.auth;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    navigatorKey: _navigator,
-    navigatorObservers: [captureRouteObserver],
-    title: 'Artisan Quote',
-    debugShowCheckedModeBanner: false,
-    theme: AppTheme.light,
-    home: switch (_stage) {
-      _RouteStage.splash => SplashScreen(
-        onStart: () {
-          if (widget.onboarded) {
-            unawaited(_enterAfterSplash());
-          } else {
-            setState(() => _stage = _RouteStage.story);
-          }
-        },
-      ),
-      _RouteStage.story => PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
-          setState(() {
-            if (_story > 0) {
-              _story--;
-            } else {
-              _stage = _RouteStage.splash;
-            }
-          });
-        },
-        child: StoryScreen(
-          index: _story,
-          onSkip: _finishStory,
-          onNext: () {
-            if (_story == 2) {
-              _finishStory();
-            } else {
-              setState(() => _story++);
-            }
+  Widget build(BuildContext context) =>
+      ChangeNotifierProvider<SessionProfileModel>.value(
+        value: _sessionProfile,
+        child: MaterialApp(
+          navigatorKey: _navigator,
+          navigatorObservers: [captureRouteObserver],
+          title: 'Artisan Quote',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          home: switch (_stage) {
+            _RouteStage.splash => SplashScreen(
+              onStart: () {
+                if (widget.onboarded) {
+                  unawaited(_enterAfterSplash());
+                } else {
+                  setState(() => _stage = _RouteStage.story);
+                }
+              },
+            ),
+            _RouteStage.story => PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (didPop) return;
+                setState(() {
+                  if (_story > 0) {
+                    _story--;
+                  } else {
+                    _stage = _RouteStage.splash;
+                  }
+                });
+              },
+              child: StoryScreen(
+                index: _story,
+                onSkip: _finishStory,
+                onNext: () {
+                  if (_story == 2) {
+                    _finishStory();
+                  } else {
+                    setState(() => _story++);
+                  }
+                },
+              ),
+            ),
+            _RouteStage.auth => AuthScreens(
+              gateway: _auth,
+              sessionProfile: _sessionProfile,
+              initialStep: _authStep,
+              onComplete: () {
+                setState(() => _stage = _RouteStage.home);
+                _deliverShared();
+              },
+            ),
+            _RouteStage.home => HomeScreen(
+              onProfile: widget.requireAuth
+                  ? () {
+                      _navigator.currentState?.push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              ProfileScreen(gateway: _auth, onLogout: _logout),
+                        ),
+                      );
+                    }
+                  : null,
+              onLogout: widget.requireAuth ? _logout : null,
+            ),
           },
         ),
-      ),
-      _RouteStage.auth => AuthScreens(
-        gateway: _auth,
-        initialStep: _authStep,
-        onComplete: () {
-          setState(() => _stage = _RouteStage.home);
-          _deliverShared();
-        },
-      ),
-      _RouteStage.home => HomeScreen(
-        onProfile: widget.requireAuth
-            ? () {
-                _navigator.currentState?.push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ProfileScreen(gateway: _auth),
-                  ),
-                );
-              }
-            : null,
-        onLogout: widget.requireAuth
-            ? () async {
-                try {
-                  await _auth.logout();
-                } catch (_) {
-                  await AuthSessionStore.instance.clear();
-                }
-                if (mounted) {
-                  setState(() {
-                    _authStep = AuthStep.phone;
-                    _stage = _RouteStage.auth;
-                  });
-                }
-              }
-            : null,
-      ),
-    },
-  );
+      );
 }

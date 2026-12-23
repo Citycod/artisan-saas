@@ -15,16 +15,77 @@ class AuthSessionStore {
   static final instance = AuthSessionStore._();
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String? token;
+  String? refreshToken;
+  DateTime? expiresAt;
+  Future<void>? _refreshing;
 
-  Future<void> load() async =>
-      token = await _storage.read(key: 'session_token');
-  Future<void> save(String value) async {
-    await _storage.write(key: 'session_token', value: value);
-    token = value;
+  Future<void> load() async {
+    token = await _storage.read(key: 'access_token');
+    refreshToken = await _storage.read(key: 'refresh_token');
+    final expiry = await _storage.read(key: 'access_expires_at');
+    expiresAt = expiry == null ? null : DateTime.tryParse(expiry);
+  }
+
+  Future<void> saveTokens(Map<String, dynamic> response) async {
+    final access = response['access_token'] as String;
+    final refresh = response['refresh_token'] as String;
+    final expiry = DateTime.now().toUtc().add(
+      Duration(seconds: response['expires_in'] as int),
+    );
+    await _storage.write(key: 'access_token', value: access);
+    await _storage.write(key: 'refresh_token', value: refresh);
+    await _storage.write(
+      key: 'access_expires_at',
+      value: expiry.toIso8601String(),
+    );
+    token = access;
+    refreshToken = refresh;
+    expiresAt = expiry;
+  }
+
+  Future<void> ensureFresh(Uri baseUri, http.Client client) async {
+    if (refreshToken == null ||
+        (token != null &&
+            expiresAt != null &&
+            DateTime.now().toUtc().isBefore(
+              expiresAt!.subtract(const Duration(seconds: 30)),
+            ))) {
+      return;
+    }
+    if (_refreshing != null) return _refreshing;
+    final future = _refresh(baseUri, client);
+    _refreshing = future;
+    try {
+      await future;
+    } finally {
+      _refreshing = null;
+    }
+  }
+
+  Future<void> _refresh(Uri baseUri, http.Client client) async {
+    try {
+      final response = await client
+          .post(
+            baseUri.resolve('/auth/refresh'),
+            headers: {'content-type': 'application/json'},
+            body: jsonEncode({'refresh_token': refreshToken}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) throw const AuthFailure('Sign in again.');
+      await saveTokens(jsonDecode(response.body) as Map<String, dynamic>);
+    } catch (_) {
+      await clear();
+      throw const AuthFailure('Sign in again.');
+    }
   }
 
   Future<void> clear() async {
     token = null;
+    refreshToken = null;
+    expiresAt = null;
+    await _storage.delete(key: 'access_token');
+    await _storage.delete(key: 'refresh_token');
+    await _storage.delete(key: 'access_expires_at');
     await _storage.delete(key: 'session_token');
   }
 
@@ -40,6 +101,15 @@ abstract class AuthGateway {
   Future<void> saveProfile(String name, String trade);
   Future<void> uploadLogo(String path);
   Future<void> logout();
+  Future<void> saveBank(
+    String name,
+    String trade,
+    String bank,
+    String holder,
+    String number,
+  ) async {}
+  Future<void> requestEmailCode(String email) async {}
+  Future<void> verifyEmailCode(String email, String code) async {}
 }
 
 class HttpAuthGateway implements AuthGateway {
@@ -67,6 +137,11 @@ class HttpAuthGateway implements AuthGateway {
     String path, [
     Map<String, dynamic>? body,
   ]) async {
+    if (path != '/auth/otp' &&
+        path != '/auth/verify' &&
+        path != '/auth/refresh') {
+      await AuthSessionStore.instance.ensureFresh(_baseUri, _client);
+    }
     final request = http.Request(method, _baseUri.resolve(path));
     AuthSessionStore.instance.authorize(request);
     if (body != null) {
@@ -82,9 +157,19 @@ class HttpAuthGateway implements AuthGateway {
       if (response.statusCode == 429) {
         throw const AuthFailure('Please wait before trying again.');
       }
+      if (response.statusCode == 409) {
+        throw const AuthFailure('This email is already in use.');
+      }
+      if (response.statusCode == 401) {
+        throw const AuthFailure('Sign in again.');
+      }
       if (response.statusCode == 400 || response.statusCode == 422) {
-        throw const AuthFailure(
-          'Check the phone number or code and try again.',
+        throw AuthFailure(
+          path.startsWith('/profile/email')
+              ? 'Check the email or code and try again.'
+              : path == '/profile'
+              ? 'Check your business or bank details.'
+              : 'Check the phone number or code and try again.',
         );
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -108,7 +193,7 @@ class HttpAuthGateway implements AuthGateway {
       'phone': phone,
       'code': code,
     });
-    await AuthSessionStore.instance.save(response['token'] as String);
+    await AuthSessionStore.instance.saveTokens(response);
     return response['profile_complete'] as bool;
   }
 
@@ -120,7 +205,31 @@ class HttpAuthGateway implements AuthGateway {
       _request('PATCH', '/profile', {'business_name': name, 'trade': trade});
 
   @override
+  Future<void> saveBank(
+    String name,
+    String trade,
+    String bank,
+    String holder,
+    String number,
+  ) async => _request('PATCH', '/profile', {
+    'business_name': name,
+    'trade': trade,
+    'bank_name': bank.isEmpty ? null : bank,
+    'account_name': holder.isEmpty ? null : holder,
+    'account_number': number.isEmpty ? null : number,
+  });
+
+  @override
+  Future<void> requestEmailCode(String email) async =>
+      _request('POST', '/profile/email/otp', {'email': email});
+
+  @override
+  Future<void> verifyEmailCode(String email, String code) async =>
+      _request('POST', '/profile/email/verify', {'email': email, 'code': code});
+
+  @override
   Future<void> uploadLogo(String path) async {
+    await AuthSessionStore.instance.ensureFresh(_baseUri, _client);
     final request = http.MultipartRequest(
       'POST',
       _baseUri.resolve('/profile/logo'),

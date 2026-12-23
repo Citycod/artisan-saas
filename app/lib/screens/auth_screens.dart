@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../data/auth_api.dart';
+import '../data/session_profile_model.dart';
 import '../theme/app_colors.dart';
 
 enum AuthStep { phone, code, business }
@@ -15,10 +17,12 @@ class AuthScreens extends StatefulWidget {
     required this.gateway,
     required this.onComplete,
     this.initialStep = AuthStep.phone,
+    this.sessionProfile,
   });
   final AuthGateway gateway;
   final VoidCallback onComplete;
   final AuthStep initialStep;
+  final SessionProfileModel? sessionProfile;
 
   @override
   State<AuthScreens> createState() => _AuthScreensState();
@@ -28,6 +32,7 @@ class _AuthScreensState extends State<AuthScreens> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
   final _business = TextEditingController();
+  final _email = TextEditingController();
   late AuthStep _step = widget.initialStep;
   String? _trade;
   String? _logoPath;
@@ -42,6 +47,7 @@ class _AuthScreensState extends State<AuthScreens> {
     _phone.dispose();
     _code.dispose();
     _business.dispose();
+    _email.dispose();
     super.dispose();
   }
 
@@ -94,6 +100,7 @@ class _AuthScreensState extends State<AuthScreens> {
       return;
     }
     final profileComplete = await widget.gateway.verify(_fullPhone, _code.text);
+    widget.sessionProfile?.signedInNow();
     if (!mounted) return;
     if (profileComplete) {
       widget.onComplete();
@@ -110,6 +117,11 @@ class _AuthScreensState extends State<AuthScreens> {
     }
     await widget.gateway.saveProfile(name, _trade!);
     if (_logoPath != null) await widget.gateway.uploadLogo(_logoPath!);
+    if (!mounted) return;
+    if (_email.text.trim().isNotEmpty) {
+      await showEmailVerification(context, widget.gateway, _email.text.trim());
+    }
+    await widget.sessionProfile?.loadProfile();
     if (mounted) widget.onComplete();
   });
 
@@ -402,6 +414,16 @@ class _AuthScreensState extends State<AuthScreens> {
         ],
       ),
       const SizedBox(height: 22),
+      TextField(
+        controller: _email,
+        keyboardType: TextInputType.emailAddress,
+        decoration: const InputDecoration(
+          labelText: 'Email (optional)',
+          filled: true,
+          fillColor: AppColors.paper,
+        ),
+      ),
+      const SizedBox(height: 22),
       InkWell(
         onTap: () async {
           final photo = await ImagePicker().pickImage(
@@ -444,8 +466,9 @@ class _AuthScreensState extends State<AuthScreens> {
 }
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.gateway});
+  const ProfileScreen({super.key, required this.gateway, this.onLogout});
   final AuthGateway gateway;
+  final Future<void> Function()? onLogout;
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
@@ -453,6 +476,11 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _name = TextEditingController();
   final _trade = TextEditingController();
+  final _bank = TextEditingController();
+  final _accountName = TextEditingController();
+  final _accountNumber = TextEditingController();
+  final _email = TextEditingController();
+  bool _emailVerified = false;
   bool _loading = true;
   bool _busy = false;
   bool _hasLogo = false;
@@ -470,6 +498,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       _name.text = profile['business_name'] as String? ?? '';
       _trade.text = profile['trade'] as String? ?? '';
+      _bank.text = profile['bank_name'] as String? ?? '';
+      _accountName.text = profile['account_name'] as String? ?? '';
+      _accountNumber.text = profile['account_number'] as String? ?? '';
+      _email.text = profile['email'] as String? ?? '';
+      _emailVerified = profile['email_verified'] as bool? ?? false;
       setState(() {
         _hasLogo = profile['has_logo'] as bool? ?? false;
         _loading = false;
@@ -491,7 +524,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _error = null;
     });
     try {
-      await widget.gateway.saveProfile(_name.text.trim(), _trade.text.trim());
+      await widget.gateway.saveBank(
+        _name.text.trim(),
+        _trade.text.trim(),
+        _bank.text.trim(),
+        _accountName.text.trim(),
+        _accountNumber.text.trim(),
+      );
+      if (!mounted) return;
+      await context.read<SessionProfileModel>().loadProfile();
       if (mounted) Navigator.pop(context);
     } on AuthFailure catch (failure) {
       if (mounted) setState(() => _error = failure.message);
@@ -526,6 +567,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     _name.dispose();
     _trade.dispose();
+    _bank.dispose();
+    _accountName.dispose();
+    _accountNumber.dispose();
+    _email.dispose();
     super.dispose();
   }
 
@@ -590,11 +635,94 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                           const SizedBox(height: 20),
+                          const Text(
+                            'Email (optional)',
+                            style: TextStyle(color: AppColors.mutedOnDeep),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            onChanged: (_) =>
+                                setState(() => _emailVerified = false),
+                            decoration: const InputDecoration(
+                              filled: true,
+                              fillColor: AppColors.paper,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _emailVerified ? 'Verified' : 'Not verified',
+                            style: const TextStyle(
+                              color: AppColors.mutedOnDeep,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () async {
+                                    try {
+                                      final verified =
+                                          await showEmailVerification(
+                                            context,
+                                            widget.gateway,
+                                            _email.text.trim(),
+                                          );
+                                      if (verified && mounted) {
+                                        setState(() => _emailVerified = true);
+                                      }
+                                    } on AuthFailure catch (failure) {
+                                      if (mounted) {
+                                        setState(
+                                          () => _error = failure.message,
+                                        );
+                                      }
+                                    }
+                                  },
+                            child: const Text('Verify email'),
+                          ),
+                          const SizedBox(height: 20),
+                          const Text(
+                            'Bank details (optional)',
+                            style: TextStyle(color: AppColors.mutedOnDeep),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final field in [
+                            (_bank, 'Bank name', TextInputType.text),
+                            (_accountName, 'Account name', TextInputType.name),
+                            (
+                              _accountNumber,
+                              '10-digit account number',
+                              TextInputType.number,
+                            ),
+                          ]) ...[
+                            TextField(
+                              controller: field.$1,
+                              keyboardType: field.$3,
+                              decoration: InputDecoration(
+                                filled: true,
+                                fillColor: AppColors.paper,
+                                hintText: field.$2,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          const SizedBox(height: 12),
                           OutlinedButton.icon(
                             onPressed: _busy ? null : _chooseLogo,
                             icon: const Icon(Icons.image_outlined),
                             label: Text(_hasLogo ? 'Change logo' : 'Add logo'),
                           ),
+                          if (widget.onLogout != null)
+                            TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () async {
+                                      Navigator.pop(context);
+                                      await widget.onLogout!();
+                                    },
+                              child: const Text('Log out'),
+                            ),
                         ],
                       ),
                     ),
@@ -616,4 +744,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
     ),
   );
+}
+
+Future<bool> showEmailVerification(
+  BuildContext context,
+  AuthGateway gateway,
+  String email,
+) async {
+  if (email.isEmpty) return false;
+  await gateway.requestEmailCode(email);
+  if (!context.mounted) return false;
+  final code = TextEditingController();
+  String? error;
+  bool busy = false;
+  try {
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (context, setDialogState) => AlertDialog(
+              title: const Text('Verify email'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Enter the six-digit code we sent to your email.'),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: code,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(6),
+                    ],
+                    decoration: const InputDecoration(labelText: 'Code'),
+                  ),
+                  if (error != null) Text(error!),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => Navigator.pop(dialogContext, false),
+                  child: const Text('Later'),
+                ),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          if (code.text.length != 6) {
+                            setDialogState(
+                              () => error = 'Enter all six numbers.',
+                            );
+                            return;
+                          }
+                          setDialogState(() {
+                            busy = true;
+                            error = null;
+                          });
+                          try {
+                            await gateway.verifyEmailCode(email, code.text);
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext, true);
+                            }
+                          } on AuthFailure catch (failure) {
+                            setDialogState(() => error = failure.message);
+                          } finally {
+                            if (dialogContext.mounted) {
+                              setDialogState(() => busy = false);
+                            }
+                          }
+                        },
+                  child: const Text('Verify'),
+                ),
+              ],
+            ),
+          ),
+        ) ??
+        false;
+  } finally {
+    code.dispose();
+  }
 }

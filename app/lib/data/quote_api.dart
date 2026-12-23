@@ -131,6 +131,7 @@ class HttpQuoteGateway implements QuoteGateway {
 
   Future<http.Response> _request(http.BaseRequest request) async {
     try {
+      await AuthSessionStore.instance.ensureFresh(_baseUri, _client);
       AuthSessionStore.instance.authorize(request);
       final stream = await _client.send(request).timeout(_timeout);
       final response = await http.Response.fromStream(stream).timeout(_timeout);

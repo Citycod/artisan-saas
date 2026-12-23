@@ -1,4 +1,5 @@
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from contextlib import asynccontextmanager
 from pydantic import ValidationError
 from pydantic import BaseModel, ConfigDict, StrictInt
 from typing import Literal
@@ -6,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .calculator import calculate
-from .auth import router as auth_router
+from .auth import router as auth_router, validate_delivery_config
 from .db import get_session
 from .extractor import Extractor, GeminiExtractor, ProviderFailure, RevisionExtractor
 from .media import MAX_FILE_BYTES, MAX_TEXT_CHARS, UnsupportedMedia, detect_media
@@ -17,7 +18,13 @@ from .storage import ensure_artisan, get_current_artisan_id, next_quote_number, 
 from .tables import Artisan, Customer, Draft, Invoice, Quote, QuoteVersion, WrongQuoteReport, now
 
 
-app = FastAPI(title="Artisan draft API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    validate_delivery_config()
+    yield
+
+
+app = FastAPI(title="Artisan draft API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 

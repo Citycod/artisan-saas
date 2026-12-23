@@ -1,21 +1,19 @@
-# Step 6: sign-up and access control
+# Step 6: phone sign-in, email verification and artisan profile
 
-Termii is the selected SMS provider. The backend calls its DND SMS endpoint; it does not put the Termii key or the code in the Flutter app. An account, API key, and approved sender ID are needed for a live SMS test. Termii's current SMS rate must be obtained from its rate card.
+FastAPI owns authentication in Neon PostgreSQL. Neon Auth is not used. Migration `0005_auth_hardening` adds optional verified email, optional bank details, hashed refresh tokens, email challenges and SMS budget entries.
 
-## Backend
+## Server configuration
 
-- `POST /auth/otp` accepts a Nigerian mobile number and sends a six-digit code. Codes live for five minutes and are stored only as keyed hashes. Sends are limited to one per minute, five per number per hour, and twenty per IP per hour. PostgreSQL advisory locks serialize concurrent requests.
-- `POST /auth/verify` allows five attempts on the latest code, consumes it once, and returns a random revocable bearer token. Sessions expire after 30 days.
-- `POST /auth/logout` revokes a session. `/profile` owns business name and trade. `/profile/logo` accepts only validated PNG/JPEG images up to 256 KB; logo bytes are private in PostgreSQL and used in PDFs.
-- Every draft, quote, invoice, revision, report and PDF request now requires a bearer token. Data queries remain scoped by artisan ID. The development artisan dependency and PDF development identity have been removed.
-- Set `AUTH_SECRET` to at least 32 random characters, `TERMII_API_KEY`, `TERMII_SENDER_ID`, and optionally `TERMII_BASE_URL` on the server. Never put these in a Dart define or Git.
+Set `APP_ENV=production`, `AUTH_SECRET` (at least 32 random characters), `BULKSMS_NIGERIA_API_TOKEN`, `BULKSMS_NIGERIA_SENDER_ID` (at most 11 characters), `RESEND_API_KEY`, `RESEND_FROM_EMAIL` (a verified sending domain), `SMS_DAILY_CAP_KOBO`, and `SMS_MAX_COST_KOBO`. The latter must be a conservative upper bound for one OTP SMS including provider charges. The cap reserves that maximum for each send. Production startup fails if these values are absent. For local development only, `APP_ENV=development` uses in-memory fake senders; they do not print codes. Tests inject sender instances and inspect them directly. Never commit secrets or put them in Dart defines.
 
-## Android
+BulkSMS Nigeria's published v2 API accepts `POST https://www.bulksmsnigeria.com/api/v2/sms` with `api_token`, `from`, `to`, `body` and `gateway=otp`. Resend uses `POST https://api.resend.com/emails` with a Bearer API key and `from`, `to`, `subject`, `html`, `text`.
 
-Screens 05–07 follow the deep green design. The user can edit the business profile and logo from Home, and can log out. The token is in Android encrypted storage; Android backup is disabled to avoid restoring an unusable encrypted token. `flutter_secure_storage` is the only new Flutter package. Pillow is now a direct backend requirement for image validation; it was previously installed transitively by ReportLab.
+## Limits and sessions
 
-## Verification
+Both phone and email codes are six random digits stored only as keyed HMAC hashes. They expire in five minutes, are single-use, and allow three verification attempts. Requests wait 60 seconds between sends and are limited to five per destination and 20 per IP per hour. Phone sends also reserve budget in PostgreSQL; transaction locks serialize concurrent requests. Access tokens expire in 15 minutes. Refresh tokens expire in 30 days, are stored hashed and rotate on every use. Logout revokes the entire session. Flutter stores access and refresh tokens in `flutter_secure_storage`, proactively refreshes before expiry, and shares session/profile through `provider` `ChangeNotifier`.
 
-On 23 Dec 2026, migration 0004 ran on the local compose PostgreSQL service. Backend tests: `62 passed, 2 warnings in 15.43s` on PostgreSQL. Flutter analyze: `No issues found!`. Flutter tests: `+60: All tests passed!`.
+Email is optional. The verification mail has white and green HTML plus plain text. Open [the local preview](../backend/samples/email-verification-preview.html) to inspect it; its code is fictional. Profile bank details are all-or-none. All quote and draft routes require the artisan's access token and query using their ID.
 
-The warnings are from FastAPI TestClient's `httpx` integration and `google-genai` on the current Python version. No Termii SMS was sent because live Termii credentials and sender ID have not been supplied. Real-device OTP delivery, Android secure storage persistence, and logo picking still need a phone check. The three bundled development photos must be replaced before any tester build.
+Live BulkSMS Nigeria and Resend sends require the owner's service credentials and were not exercised by automated tests. The owner's BulkSMS Nigeria account currently requires a ₦5,000 recharge before API use. Real-device secure storage and OTP delivery still need a phone check.
+
+Verification on 23 Dec 2026: all 70 backend tests passed against local PostgreSQL, all 14 authentication tests passed against Neon with transaction rollback, Flutter analysis reported no issues, and all 62 Flutter tests passed. Neon reports revision `0005_auth_hardening` with both new Step 6 tables.

@@ -6,11 +6,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from PIL import Image
 
-from draft_api.auth import get_sms_sender
+from draft_api.auth import (BulkSmsNigeriaSender, ResendEmailSender, get_sms_sender,
+                            get_email_sender, validate_delivery_config)
+from draft_api.email_templates import verification_email
 from draft_api.db import get_session
 from draft_api.main import app, get_extractor
 from draft_api.models import ExtractedDraft
-from draft_api.tables import OtpChallenge, now
+from draft_api.tables import OtpChallenge, AuthSession, EmailChallenge, SmsSpend, now
 
 
 class FakeSender:
@@ -27,6 +29,8 @@ def auth_client(test_session_factory, monkeypatch):
     sender = FakeSender()
     app.dependency_overrides[get_session] = test_session_factory
     app.dependency_overrides[get_sms_sender] = lambda: sender
+    email_sender = FakeSender()
+    app.dependency_overrides[get_email_sender] = lambda: email_sender
     with TestClient(app) as client:
         yield client, sender, test_session_factory
     app.dependency_overrides.clear()
@@ -37,7 +41,7 @@ def sign_in(client, sender, phone):
     code = sender.sent[-1][1]
     response = client.post("/auth/verify", json={"phone": phone, "code": code})
     assert response.status_code == 200
-    return response.json()["token"]
+    return response.json()["access_token"]
 
 
 def test_otp_wrong_expired_reused_and_logout(auth_client):
@@ -49,7 +53,7 @@ def test_otp_wrong_expired_reused_and_logout(auth_client):
     response = client.post("/auth/verify", json={"phone": "08031234567", "code": code})
     assert response.status_code == 200
     assert client.post("/auth/verify", json={"phone": "08031234567", "code": code}).status_code == 400
-    token = response.json()["token"]
+    token = response.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get("/quotes", headers=headers).status_code == 200
     assert client.post("/auth/logout", headers=headers).status_code == 200
@@ -71,7 +75,7 @@ def test_attempt_and_resend_limits(auth_client):
     phone = "08031234567"
     assert client.post("/auth/otp", json={"phone": phone}).status_code == 200
     assert client.post("/auth/otp", json={"phone": phone}).status_code == 429
-    for _ in range(5):
+    for _ in range(3):
         assert client.post("/auth/verify", json={"phone": phone, "code": "999999"}).status_code == 400
     assert client.post("/auth/verify", json={"phone": phone, "code": sender.sent[-1][1]}).status_code == 400
     with next(sessions()) as session:
@@ -125,6 +129,15 @@ def test_cross_artisan_quotes_are_private(auth_client):
     assert client.get("/quotes", headers=headers_b).json() == []
     assert client.get(f"/quotes/{quote_id}", headers=headers_b).status_code == 404
     assert client.get(f"/quotes/{quote_id}/pdf", headers=headers_b).status_code == 404
+    assert client.patch(f"/drafts/{draft.json()['id']}", headers=headers_b,
+                        json={"customer_name": "Changed"}).status_code == 404
+    assert client.patch(f"/quotes/{quote_id}/status", headers=headers_b,
+                        json={"status": "sent"}).status_code == 404
+    assert client.post(f"/quotes/{quote_id}/invoice", headers=headers_b).status_code == 404
+    assert client.post(f"/quotes/{quote_id}/revisions", headers=headers_b,
+                       data={"text": "Change price"}).status_code == 404
+    assert client.post(f"/quotes/{quote_id}/reports", headers=headers_b,
+                       json={"input_text": "wrong", "correction": "right", "agreed": True}).status_code == 404
     assert client.get(f"/quotes/{quote_id}", headers=headers_a).status_code == 200
 
 
@@ -143,3 +156,159 @@ def test_logo_is_validated_and_private(auth_client):
                        files={"file": ("logo.png", data, "image/png")}).status_code == 200
     assert client.get("/profile/logo", headers=headers_a).content == data
     assert client.get("/profile/logo", headers=headers_b).status_code == 404
+
+
+def test_rotating_refresh_and_expired_access(auth_client):
+    client, sender, sessions = auth_client
+    client.post("/auth/otp", json={"phone": "08031234567"})
+    tokens = client.post("/auth/verify", json={"phone": "08031234567", "code": sender.sent[-1][1]}).json()
+    old_access, old_refresh = tokens["access_token"], tokens["refresh_token"]
+    with next(sessions()) as session:
+        row = session.scalar(select(AuthSession))
+        assert row.token_hash != old_access and row.refresh_token_hash != old_refresh
+        row.expires_at = now() - timedelta(seconds=1)
+        session.commit()
+    assert client.get("/profile", headers={"Authorization": f"Bearer {old_access}"}).status_code == 401
+    refreshed = client.post("/auth/refresh", json={"refresh_token": old_refresh})
+    assert refreshed.status_code == 200
+    new_tokens = refreshed.json()
+    assert new_tokens["refresh_token"] != old_refresh
+    assert client.post("/auth/refresh", json={"refresh_token": old_refresh}).status_code == 401
+    headers = {"Authorization": f"Bearer {new_tokens['access_token']}"}
+    assert client.get("/profile", headers=headers).status_code == 200
+    assert client.post("/auth/logout", headers=headers).status_code == 200
+    assert client.post("/auth/refresh", json={"refresh_token": new_tokens["refresh_token"]}).status_code == 401
+
+
+def test_daily_sms_cap(auth_client, monkeypatch):
+    client, sender, sessions = auth_client
+    monkeypatch.setenv("SMS_DAILY_CAP_KOBO", "2000")
+    monkeypatch.setenv("SMS_MAX_COST_KOBO", "1000")
+    assert client.post("/auth/otp", json={"phone": "08031234567"}).status_code == 200
+    assert client.post("/auth/otp", json={"phone": "08031234568"}).status_code == 200
+    assert client.post("/auth/otp", json={"phone": "08031234569"}).status_code == 429
+    assert len(sender.sent) == 2
+    with next(sessions()) as session:
+        assert len(session.scalars(select(SmsSpend)).all()) == 2
+
+
+def test_uncertain_sms_failure_still_reserves_budget(auth_client, monkeypatch):
+    client, _, sessions = auth_client
+    monkeypatch.setenv("SMS_DAILY_CAP_KOBO", "1000")
+    monkeypatch.setenv("SMS_MAX_COST_KOBO", "1000")
+
+    class TimeoutSender:
+        def send(self, phone, code):
+            raise RuntimeError("provider timeout")
+
+    app.dependency_overrides[get_sms_sender] = TimeoutSender
+    with pytest.raises(RuntimeError, match="provider timeout"):
+        client.post("/auth/otp", json={"phone": "08031234567"})
+    with next(sessions()) as session:
+        assert len(session.scalars(select(SmsSpend)).all()) == 1
+    assert client.post("/auth/otp", json={"phone": "08031234568"}).status_code == 429
+
+
+def test_email_verify_optional_private_and_three_attempts(auth_client):
+    client, sms, sessions = auth_client
+    token_a = sign_in(client, sms, "08031234567")
+    token_b = sign_in(client, sms, "08031234568")
+    a = {"Authorization": f"Bearer {token_a}"}
+    b = {"Authorization": f"Bearer {token_b}"}
+    email = "artisan@example.com"
+    assert client.get("/profile", headers=a).json()["email"] is None
+    assert client.post("/profile/email/otp", headers=a, json={"email": email}).status_code == 200
+    assert client.post("/profile/email/otp", headers=a, json={"email": email}).status_code == 429
+    assert client.post("/profile/email/verify", headers=b,
+                       json={"email": email, "code": "000000"}).status_code == 400
+    sender = app.dependency_overrides[get_email_sender]()
+    # The fixture's captured sender is inspected through the challenge's hash, never an API response.
+    with next(sessions()) as session:
+        challenge = session.scalar(select(EmailChallenge))
+        assert challenge.code_hash != "000000"
+    for _ in range(3):
+        assert client.post("/profile/email/verify", headers=a,
+                           json={"email": email, "code": "999999"}).status_code == 400
+    assert client.post("/profile/email/verify", headers=a,
+                       json={"email": email, "code": sender.sent[-1][1]}).status_code == 400
+
+
+def test_email_success_bank_profile_and_ownership(auth_client):
+    client, sms, _ = auth_client
+    a = {"Authorization": f"Bearer {sign_in(client, sms, '08031234567')}"}
+    b = {"Authorization": f"Bearer {sign_in(client, sms, '08031234568')}"}
+    sender = app.dependency_overrides[get_email_sender]()
+    email = "artisan@example.com"
+    assert client.post("/profile/email/otp", headers=a, json={"email": email}).status_code == 200
+    code = sender.sent[-1][1]
+    assert client.post("/profile/email/verify", headers=a,
+                       json={"email": email, "code": code}).status_code == 200
+    assert client.post("/profile/email/verify", headers=a,
+                       json={"email": email, "code": code}).status_code == 400
+    assert client.post("/profile/email/otp", headers=b, json={"email": email}).status_code == 409
+    profile = {"business_name": "A", "trade": "Carpenter", "bank_name": "Bank",
+               "account_name": "A Business", "account_number": "0123456789"}
+    assert client.patch("/profile", headers=a, json=profile).status_code == 200
+    assert client.get("/profile", headers=a).json()["account_number"] == "0123456789"
+    assert client.get("/profile", headers=b).json()["account_number"] is None
+
+
+def test_production_cannot_use_fake_sender(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    for name in ("BULKSMS_NIGERIA_API_TOKEN", "BULKSMS_NIGERIA_SENDER_ID",
+                 "RESEND_API_KEY", "RESEND_FROM_EMAIL"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(RuntimeError, match="Production SMS"):
+        validate_delivery_config()
+    with pytest.raises(RuntimeError, match="Production SMS"):
+        with TestClient(app):
+            pass
+
+
+def test_bulk_sms_and_resend_payloads(monkeypatch):
+    import json
+    import draft_api.auth as auth
+
+    sent = []
+
+    class Reply:
+        def __init__(self, data):
+            self.data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def read(self, *_):
+            return json.dumps(self.data).encode()
+
+    def capture(request, timeout):
+        sent.append(request)
+        if request.full_url.endswith("/sms"):
+            return Reply({"data": {"status": "success", "message_id": "sample"}})
+        return Reply({"id": "sample"})
+
+    monkeypatch.setenv("BULKSMS_NIGERIA_API_TOKEN", "test-token")
+    monkeypatch.setenv("BULKSMS_NIGERIA_SENDER_ID", "ArtisanQt")
+    monkeypatch.setenv("RESEND_API_KEY", "test-email-key")
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "Artisan Quote <verify@example.com>")
+    monkeypatch.setattr(auth, "urlopen", capture)
+    BulkSmsNigeriaSender().send("2348031234567", "123456")
+    ResendEmailSender().send("user@example.com", "654321")
+    sms = json.loads(sent[0].data)
+    mail = json.loads(sent[1].data)
+    assert sent[0].full_url == "https://www.bulksmsnigeria.com/api/v2/sms"
+    assert sms["gateway"] == "otp" and sms["api_token"] == "test-token"
+    assert sms["to"] == "2348031234567" and "123456" in sms["body"]
+    assert sent[1].full_url == "https://api.resend.com/emails"
+    assert mail["to"] == ["user@example.com"] and "654321" in mail["html"]
+    assert "654321" in mail["text"]
+
+
+def test_email_template_escapes_inserted_code():
+    html, text = verification_email("<123456>")
+    assert "&lt;123456&gt;" in html
+    assert "<123456>" not in html
+    assert "<123456>" in text
