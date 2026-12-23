@@ -157,12 +157,27 @@ async def patch_draft(draft_id: str, request: Request, session: Session = Depend
 def quote_view(session: Session, quote: Quote) -> dict:
     customer = session.get(Customer, quote.customer_id)
     versions = session.scalars(select(QuoteVersion).where(QuoteVersion.quote_id == quote.id).order_by(QuoteVersion.version_number)).all()
+    def fields_with_totals(version: QuoteVersion) -> dict:
+        fields = version.payload.copy()
+        calculated = calculate(ExtractedDraft.model_validate(fields))
+        fields["items"] = [item.model_dump(mode="json") for item in calculated.items]
+        return fields
+    history = []
+    previous = None
+    for version in versions:
+        changes = [] if previous is None else diff_drafts(
+            ExtractedDraft.model_validate(previous.payload),
+            ExtractedDraft.model_validate(version.payload),
+        )
+        history.append({"id": version.id, "number": version.version_number,
+                        "total": version.total, "created_at": version.created_at.isoformat(),
+                        "fields": fields_with_totals(version), "changes": changes})
+        previous = version
     return {
         "id": quote.id, "number": quote.quote_number, "status": quote.status,
         "customer_name": customer.name, "current_version_id": quote.current_version_id,
         "created_at": quote.created_at.isoformat(),
-        "versions": [{"id": v.id, "number": v.version_number, "total": v.total,
-                      "created_at": v.created_at.isoformat(), "fields": v.payload} for v in versions],
+        "versions": history,
     }
 
 
@@ -345,6 +360,7 @@ def confirm_revision(quote_id: str, draft_id: str, session: Session = Depends(ge
     session.add(version)
     session.flush()
     quote.current_version_id = version.id
+    quote.status = "ready"
     draft.confirmed_at = now()
     session.commit()
     return quote_view(session, quote)

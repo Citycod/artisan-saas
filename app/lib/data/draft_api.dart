@@ -19,6 +19,19 @@ class DraftQuestion {
   );
 }
 
+class DraftChange {
+  const DraftChange({required this.field, this.oldValue, this.newValue});
+  final String field;
+  final Object? oldValue;
+  final Object? newValue;
+
+  factory DraftChange.fromJson(Map<String, dynamic> json) => DraftChange(
+    field: json['field'] as String,
+    oldValue: json['old'],
+    newValue: json['new'],
+  );
+}
+
 class DraftItem {
   const DraftItem({
     required this.description,
@@ -68,6 +81,7 @@ class DraftData {
     required this.questions,
     required this.suggestions,
     required this.ready,
+    this.changes = const [],
   });
 
   final String id;
@@ -83,6 +97,7 @@ class DraftData {
   final List<DraftQuestion> questions;
   final List<DraftQuestion> suggestions;
   final bool ready;
+  final List<DraftChange> changes;
 
   factory DraftData.fromJson(Map<String, dynamic> json) => DraftData(
     id: json['id'] as String,
@@ -104,6 +119,9 @@ class DraftData {
         .map((e) => DraftQuestion.fromJson(e as Map<String, dynamic>))
         .toList(),
     ready: json['ready'] as bool,
+    changes: (json['changes'] as List? ?? const [])
+        .map((e) => DraftChange.fromJson(e as Map<String, dynamic>))
+        .toList(),
   );
 }
 

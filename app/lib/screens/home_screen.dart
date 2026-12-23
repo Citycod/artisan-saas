@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/capture_device.dart';
 import '../data/draft_api.dart';
+import '../data/quote_api.dart';
 import '../l10n/app_copy.dart';
 import '../navigation/capture_route_observer.dart';
 import '../theme/app_colors.dart';
@@ -16,6 +17,7 @@ import '../widgets/receipt_card.dart';
 import 'review_screens.dart';
 import 'type_snap_screens.dart';
 import 'upload_flow.dart';
+import 'quote_screens.dart';
 
 enum HomeVisualState { idle, listening, recorded, printed }
 
@@ -25,10 +27,14 @@ class HomeScreen extends StatefulWidget {
     this.initialState = HomeVisualState.idle,
     this.gateway,
     this.device,
+    this.quoteGateway,
+    this.pdfSharer,
   });
   final HomeVisualState initialState;
   final DraftGateway? gateway;
   final CaptureDevice? device;
+  final QuoteGateway? quoteGateway;
+  final PdfSharer? pdfSharer;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -38,6 +44,11 @@ class _HomeScreenState extends State<HomeScreen>
   late HomeVisualState _state = widget.initialState;
   late final DraftGateway _gateway = widget.gateway ?? HttpDraftGateway();
   late final CaptureDevice _device = widget.device ?? PhoneCaptureDevice();
+  late final QuoteGateway _quotes = widget.quoteGateway ?? HttpQuoteGateway();
+  late final PdfSharer _sharer = widget.pdfSharer ?? AndroidPdfSharer();
+  List<QuoteData>? _recent;
+  bool _quotesLoading = true;
+  bool _quotesError = false;
   StreamSubscription<double>? _levels;
   double _level = 0;
   String? _path;
@@ -50,6 +61,46 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.gateway == null || widget.quoteGateway != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadRecent());
+    } else {
+      _quotesLoading = false;
+      _recent = [];
+    }
+  }
+
+  Future<void> _loadRecent() async {
+    if (!mounted) return;
+    setState(() {
+      _quotesLoading = true;
+      _quotesError = false;
+    });
+    try {
+      final quotes = await _quotes.list();
+      if (mounted) {
+        setState(() {
+          _recent = quotes.take(2).toList();
+          _quotesLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _quotesLoading = false;
+          _quotesError = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _seeAll() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            MyQuotesScreen(gateway: _quotes, device: _device, sharer: _sharer),
+      ),
+    );
+    if (mounted) _loadRecent();
   }
 
   @override
@@ -78,6 +129,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didPopNext() {
     _routeVisible = true;
+    if (_state == HomeVisualState.idle) unawaited(_loadRecent());
   }
 
   @override
@@ -91,6 +143,9 @@ class _HomeScreenState extends State<HomeScreen>
     if (widget.device == null) _device.dispose();
     if (widget.gateway == null && _gateway is HttpDraftGateway) {
       _gateway.dispose();
+    }
+    if (widget.quoteGateway == null && _quotes is HttpQuoteGateway) {
+      _quotes.dispose();
     }
     super.dispose();
   }
@@ -399,8 +454,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   ),
                                 ),
                                 TextButton(
-                                  onPressed: () =>
-                                      _notice('See all is coming soon.'),
+                                  onPressed: _seeAll,
                                   child: Text(
                                     AppCopy.seeAll,
                                     style: AppTheme.text(
@@ -413,10 +467,45 @@ class _HomeScreenState extends State<HomeScreen>
                               ],
                             ),
                             const SizedBox(height: 16),
-                            Text(
-                              'Your quotes will appear here.',
-                              style: AppTheme.text(15, color: AppColors.muted),
-                            ),
+                            if (_quotesLoading)
+                              const Center(child: CircularProgressIndicator())
+                            else if (_quotesError)
+                              TextButton(
+                                onPressed: _loadRecent,
+                                child: const Text(
+                                  'Could not load quotes. Try again',
+                                ),
+                              )
+                            else if (_recent!.isEmpty)
+                              Text(
+                                'Your quotes will appear here.',
+                                style: AppTheme.text(
+                                  15,
+                                  color: AppColors.muted,
+                                ),
+                              )
+                            else
+                              ..._recent!.map(
+                                (quote) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: QuoteListCard(
+                                    quote: quote,
+                                    onTap: () async {
+                                      await Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => QuoteScreen(
+                                            quoteId: quote.id,
+                                            gateway: _quotes,
+                                            device: _device,
+                                            sharer: _sharer,
+                                          ),
+                                        ),
+                                      );
+                                      if (mounted) _loadRecent();
+                                    },
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),

@@ -1,11 +1,19 @@
 import 'package:artisan_quote/main.dart';
 import 'package:artisan_quote/screens/home_screen.dart';
+import 'package:artisan_quote/data/quote_api.dart';
 import 'package:artisan_quote/screens/onboarding_screen.dart';
 import 'package:artisan_quote/theme/app_theme.dart';
 import 'package:artisan_quote/theme/app_colors.dart';
 import 'package:artisan_quote/widgets/app_button.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+class _EmptyQuotes implements QuoteGateway {
+  @override
+  Future<List<QuoteData>> list() async => [];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   testWidgets('first launch can skip the story', (tester) async {
@@ -204,7 +212,10 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     await tester.pumpWidget(
-      MaterialApp(theme: AppTheme.light, home: const HomeScreen()),
+      MaterialApp(
+        theme: AppTheme.light,
+        home: HomeScreen(quoteGateway: _EmptyQuotes()),
+      ),
     );
     final sheet = find.byWidgetPredicate(
       (w) =>
@@ -214,10 +225,12 @@ void main() {
     );
     expect(sheet, findsOneWidget);
     expect(tester.getSize(sheet).width, 390);
+    await tester.pump();
     expect(find.text('Your quotes will appear here.'), findsOneWidget);
     await tester.tap(find.text('See all'));
-    await tester.pump();
-    expect(find.textContaining('coming'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('My quotes'), findsOneWidget);
+    expect(find.text('No quotes yet.'), findsOneWidget);
   });
 
   testWidgets('Android Back returns to the previous story', (tester) async {

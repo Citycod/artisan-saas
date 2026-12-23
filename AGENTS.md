@@ -42,12 +42,13 @@ bot, admin dashboard. Do not add them, not even as stubs.
 6. OTP sign-up and per-artisan access control
 7. Deploy and tester build
 
-## Current Step 4 Home
-- Idle shows the Talk circle, Snap, Type and Screenshot. The quotes panel is an empty state until Step 5.
+## Current Step 5 Home and quotes
+- Idle shows the Talk circle, Snap, Type and Screenshot. The quotes panel loads two recent confirmed quotes from `GET /quotes`; See all opens My quotes.
 - Listening records microphone audio; tapping Done stops it. Hiding the screen or backgrounding the app also stops recording.
 - Recorded offers Hear am, Send am and Talk again. A failed upload keeps the source for retry.
 - A ready draft shows a result receipt using backend totals, then Check. Missing information opens the one-question screen first.
-- The UI follows `docs/DESIGN.md` and `docs/design/screens/`. Step 5 quote display and sharing are not part of Step 4.
+- Quote view shows stored versions, invoice creation and PDF sharing. A quote is marked Sent only after the artisan confirms sending it.
+- The UI follows `docs/DESIGN.md` and `docs/design/screens/`. Hosting and login remain later steps.
 
 ## How to work
 - Do only the current step. If something is unclear or out of scope, ask.

@@ -124,6 +124,27 @@ def test_patch_revision_recomputes_diff_from_base_and_confirms(setup):
     confirmed = client.post(f"/quotes/{quote['id']}/revisions/{revision['id']}/confirm")
     assert confirmed.status_code == 200
     assert confirmed.json()["versions"][-1]["total"] == 2_600_000
+    assert confirmed.json()["versions"][-1]["changes"] == patched["changes"]
+
+
+def test_quote_view_returns_backend_line_totals_for_each_version(setup):
+    client, _ = setup
+    quote = client.post("/quotes", json={"draft_id": make_draft(client)["id"]}).json()
+    assert quote["versions"][0]["fields"]["items"][0]["line_total"] == 2_000_000
+    listed = client.get("/quotes").json()
+    assert listed[0]["versions"][0]["fields"]["items"][0]["line_total"] == 2_000_000
+
+
+def test_confirmed_revision_resets_sent_status_for_new_version(setup):
+    client, _ = setup
+    quote = client.post("/quotes", json={"draft_id": make_draft(client)["id"]}).json()
+    marked = client.patch(f"/quotes/{quote['id']}/status", json={"status": "sent"})
+    assert marked.json()["status"] == "sent"
+    revision = client.post(f"/quotes/{quote['id']}/revisions",
+                           data={"text": "workmanship 400k"}).json()
+    confirmed = client.post(f"/quotes/{quote['id']}/revisions/{revision['id']}/confirm")
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "ready"
 
 
 @pytest.mark.parametrize("field", ["workmanship", "transport"])
