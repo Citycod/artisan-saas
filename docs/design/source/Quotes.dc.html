@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My quotes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Noto+Sans:wght@500;700;800&display=swap">
+<style>
+body{margin:0}a{color:#0B7A3B;text-decoration:none}a:hover{color:#063D23}
+button,input{font-family:inherit}button{cursor:pointer}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #F4C542;outline-offset:3px}
+@keyframes up{from{transform:translateY(26px);opacity:0}}
+@keyframes float{50%{transform:translateY(-10px)}}
+@keyframes ring{from{transform:scale(1);opacity:.7}to{transform:scale(1.8);opacity:0}}
+@keyframes wave{50%{transform:scaleY(.3)}}
+@keyframes breathe{50%{transform:scaleY(.55);opacity:.55}}
+@keyframes scan{50%{transform:translateY(300px)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes cycle{0%{opacity:0;transform:translateY(12px)}4%,18%{opacity:1;transform:none}22%,100%{opacity:0;transform:translateY(-12px)}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}.g1{opacity:1!important}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;box-sizing:border-box;padding:32px 20px 24px;display:flex;flex-direction:column;gap:12px;background:#E8F7EE;color:#0E1F16;font-family:Manrope,'Noto Sans',sans-serif">
+<a href="Home.dc.html" style="align-self:flex-start;min-height:44px;display:flex;align-items:center;font-size:15px;font-weight:700">Back</a><h1 style="margin:0;font-size:30px;line-height:1.25;font-weight:800;">My quotes</h1><label for="s" style="font-size:14px;font-weight:700;color:#4B6355">Find customer</label><input id="s" placeholder="Name" style="height:52px;box-sizing:border-box;border:0;border-radius:26px;padding:0 20px;font-size:16px"><a href="History.dc.html" style="display:block;background:#FFFFFF;color:#0E1F16;border-radius:18px;padding:16px 18px;animation:up .5s ease-out 0s both"><div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:16px">Mr A</strong><span style="font-size:12px;font-weight:800;border-radius:8px;padding:4px 10px;background:#B7F2C8;color:#063D23">Sent</span></div><div style="font-size:14px;color:#4B6355">Cabinets</div><div style="border-top:2px dashed #CBE8D7;margin:10px 0"></div><div style="font-size:24px;font-weight:800">₦4,900,000</div></a><a href="History.dc.html" style="display:block;background:#FFFFFF;color:#0E1F16;border-radius:18px;padding:16px 18px;animation:up .5s ease-out 0.1s both"><div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:16px">Mrs Adeyemi</strong><span style="font-size:12px;font-weight:800;border-radius:8px;padding:4px 10px;background:#B7F2C8;color:#063D23">Sent</span></div><div style="font-size:14px;color:#4B6355">Kitchen cabinets</div><div style="border-top:2px dashed #CBE8D7;margin:10px 0"></div><div style="font-size:24px;font-weight:800">₦5,000,000</div></a><a href="History.dc.html" style="display:block;background:#FFFFFF;color:#0E1F16;border-radius:18px;padding:16px 18px;animation:up .5s ease-out 0.2s both"><div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:16px">Mr Okafor</strong><span style="font-size:12px;font-weight:800;border-radius:8px;padding:4px 10px;background:#FFF0C2;color:#6B4500">Draft</span></div><div style="font-size:14px;color:#4B6355">Wardrobe</div><div style="border-top:2px dashed #CBE8D7;margin:10px 0"></div><div style="font-size:24px;font-weight:800">₦850,000</div></a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

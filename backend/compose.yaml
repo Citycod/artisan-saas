@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: artisan_quote
+      POSTGRES_USER: artisan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - artisan_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U artisan -d artisan_quote"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  artisan_pgdata:

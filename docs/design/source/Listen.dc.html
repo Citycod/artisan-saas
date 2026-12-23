@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Check the change</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap">
+<style>
+body{margin:0}a{color:#FFFFFF}a:hover{color:#B7F2C8}
+@keyframes ring{from{transform:scale(1);opacity:.7}to{transform:scale(2);opacity:0}}
+@keyframes word{from{opacity:0;transform:translateY(8px)}}
+a:focus-visible,button:focus-visible{outline:3px solid #F4C542;outline-offset:3px}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;background:#063D23;color:#FFFFFF;font-family:Manrope,sans-serif;text-align:center">
+<h1 style="position:absolute;left:24px;right:24px;top:64px;margin:0;font-size:28px;font-weight:800">Check the change</h1>
+<div style="position:absolute;left:24px;right:24px;top:150px;padding:22px;border-radius:24px;background:#0E5232;text-align:left;font-size:22px;line-height:1.5;font-weight:700"><span style="display:inline-block;animation:word .4s ease-out .2s both">“Make workmanship</span> <span style="display:inline-block;animation:word .4s ease-out .9s both">four hundred thousand.”</span></div>
+<div style="position:absolute;left:24px;right:24px;top:300px;padding:18px 22px;border-radius:20px;background:#FFFFFF;color:#0E1F16;text-align:left;animation:word .5s ease-out 1.6s both">
+<div style="font-size:14px;color:#4B6355">Workmanship</div>
+<div style="display:flex;align-items:baseline;gap:14px"><s style="font-size:20px;color:#4B6355">₦500,000</s><strong style="font-size:30px;color:#0B7A3B">₦400,000</strong></div>
+<div style="border-top:2px dashed #CBE8D7;margin:12px 0"></div>
+<div style="display:flex;justify-content:space-between;font-size:16px"><span>New total</span><strong>₦4,900,000</strong></div>
+</div>
+<div style="position:absolute;left:24px;right:24px;bottom:28px;display:flex;flex-direction:column;gap:12px">
+<a href="Quote.dc.html" style="height:60px;display:flex;align-items:center;justify-content:center;border-radius:30px;background:#5BE08A;color:#063D23;font-size:18px;font-weight:800;text-decoration:none">E correct</a>
+<a href="Home.dc.html" style="height:52px;display:flex;align-items:center;justify-content:center;border-radius:26px;border:1.5px solid #3D7A58;font-size:16px;font-weight:700;text-decoration:none">Talk again</a>
+<a href="Quote.dc.html" style="height:44px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700">Cancel</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

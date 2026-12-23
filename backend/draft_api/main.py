@@ -1,0 +1,344 @@
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, StrictInt
+from typing import Literal
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .calculator import calculate
+from .db import get_session
+from .extractor import Extractor, GeminiExtractor, ProviderFailure, RevisionExtractor
+from .media import MAX_FILE_BYTES, MAX_TEXT_CHARS, UnsupportedMedia, detect_media
+from .models import DraftResponse, ExtractedDraft, LineItem
+from .pdf import load_logo, make_pdf
+from .revision import apply_revision, diff_drafts, revision_context
+from .storage import ensure_artisan, get_current_artisan_id, next_quote_number, owned_quote, response_for, save_draft
+from .tables import Artisan, Customer, Draft, Invoice, Quote, QuoteVersion, now
+
+
+app = FastAPI(title="Artisan draft API", version="0.1.0")
+
+
+class DraftPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    customer_name: str | None = None
+    items: list[LineItem] | None = None
+    workmanship: StrictInt | None = None
+    transport: StrictInt | None = None
+    stated_total: StrictInt | None = None
+    materials_and_finish: list[str] | None = None
+    unclear: list[str] | None = None
+    transcript: str | None = None
+
+
+class ConfirmRequest(BaseModel):
+    draft_id: str
+
+
+class QuoteStatusRequest(BaseModel):
+    status: Literal["sent"]
+
+
+def get_extractor() -> Extractor | None:
+    try:
+        return GeminiExtractor()
+    except ProviderFailure:
+        return None
+
+
+def get_revision_extractor() -> RevisionExtractor | None:
+    return get_extractor()
+
+
+async def parse_input(text: str | None, file: UploadFile | None) -> tuple[str | None, bytes | None, str | None]:
+    if (text is None) == (file is None):
+        raise HTTPException(status_code=400, detail="Send text or one file")
+    if text is not None:
+        if not text.strip():
+            raise HTTPException(status_code=400, detail="Text is empty")
+        if len(text) > MAX_TEXT_CHARS:
+            raise HTTPException(status_code=413, detail="Text is too long")
+        return text, None, None
+    assert file is not None
+    data = await file.read(MAX_FILE_BYTES + 1)
+    await file.close()
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="File is too large")
+    try:
+        mime_type = detect_media(file.filename, data)
+    except UnsupportedMedia:
+        raise HTTPException(status_code=415, detail="File type is not supported") from None
+    return None, data, mime_type
+
+
+@app.post("/drafts")
+async def create_draft(
+    text: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+    extractor: Extractor | None = Depends(get_extractor),
+    session: Session = Depends(get_session),
+    artisan_id: str = Depends(get_current_artisan_id),
+) -> dict:
+    text, data, mime_type = await parse_input(text, file)
+    if extractor is None:
+        raise HTTPException(status_code=502, detail="Extraction is unavailable")
+    try:
+        extracted = ExtractedDraft.model_validate(
+            await extractor.extract(text=text, data=data, mime_type=mime_type)
+        )
+    except (ProviderFailure, ValidationError):
+        raise HTTPException(status_code=502, detail="Extraction failed") from None
+    ensure_artisan(session, artisan_id)
+    row, _ = save_draft(session, artisan_id, extracted)
+    session.commit()
+    return response_for(row)
+
+
+@app.patch("/drafts/{draft_id}")
+async def patch_draft(draft_id: str, request: Request, session: Session = Depends(get_session),
+                      artisan_id: str = Depends(get_current_artisan_id),
+                      extractor: RevisionExtractor | None = Depends(get_revision_extractor)) -> dict:
+    row = session.scalar(select(Draft).where(Draft.id == draft_id, Draft.artisan_id == artisan_id).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    if row.confirmed_at is not None:
+        raise HTTPException(status_code=409, detail="Draft is already confirmed")
+    current = ExtractedDraft.model_validate(row.payload)
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
+    if content_type == "application/json":
+        try:
+            patch = DraftPatch.model_validate(await request.json())
+            data = {**row.payload, **patch.model_dump(mode="json", exclude_unset=True)}
+            if data.get("items") is None or data.get("materials_and_finish") is None or data.get("unclear") is None:
+                raise ValueError
+            extracted = ExtractedDraft.model_validate(data)
+        except (ValueError, ValidationError):
+            raise HTTPException(status_code=400, detail="Invalid draft correction") from None
+        changes = []
+    elif content_type in {"multipart/form-data", "application/x-www-form-urlencoded"}:
+        form = await request.form()
+        if any(name not in {"text", "file"} for name in form.keys()):
+            raise HTTPException(status_code=400, detail="Send text or one file")
+        text = form.get("text")
+        file = form.get("file")
+        if text is not None and not isinstance(text, str):
+            raise HTTPException(status_code=400, detail="Send text or one file")
+        if file is not None and not hasattr(file, "read"):
+            raise HTTPException(status_code=400, detail="Send text or one file")
+        text, data, mime_type = await parse_input(text, file)
+        if extractor is None:
+            raise HTTPException(status_code=502, detail="Extraction is unavailable")
+        try:
+            instruction = await extractor.extract_revision(
+                text=text, data=data, mime_type=mime_type, context=revision_context(current)
+            )
+            extracted, changes = apply_revision(
+                current, instruction, clear_stated_total=False
+            )
+        except (ProviderFailure, ValidationError):
+            raise HTTPException(status_code=502, detail="Extraction failed") from None
+    else:
+        raise HTTPException(status_code=415, detail="Use JSON or form data")
+    result = calculate(extracted)
+    if row.kind == "revision":
+        base = session.get(QuoteVersion, row.base_version_id)
+        if base is None:
+            raise HTTPException(status_code=409, detail="Revision base is unavailable")
+        changes = diff_drafts(ExtractedDraft.model_validate(base.payload), extracted)
+    row.payload = extracted.model_dump(mode="json")
+    row.total = result.total
+    row.questions = [q.model_dump() for q in result.questions]
+    row.changes = changes
+    session.commit()
+    return response_for(row)
+
+
+def quote_view(session: Session, quote: Quote) -> dict:
+    customer = session.get(Customer, quote.customer_id)
+    versions = session.scalars(select(QuoteVersion).where(QuoteVersion.quote_id == quote.id).order_by(QuoteVersion.version_number)).all()
+    return {
+        "id": quote.id, "number": quote.quote_number, "status": quote.status,
+        "customer_name": customer.name, "current_version_id": quote.current_version_id,
+        "created_at": quote.created_at.isoformat(),
+        "versions": [{"id": v.id, "number": v.version_number, "total": v.total,
+                      "created_at": v.created_at.isoformat(), "fields": v.payload} for v in versions],
+    }
+
+
+@app.post("/quotes")
+def confirm_quote(request: ConfirmRequest, session: Session = Depends(get_session),
+                  artisan_id: str = Depends(get_current_artisan_id)) -> dict:
+    draft = session.scalar(select(Draft).where(Draft.id == request.draft_id, Draft.artisan_id == artisan_id).with_for_update())
+    if draft is None or draft.kind != "initial":
+        raise HTTPException(status_code=404, detail="Draft not found")
+    if draft.confirmed_at is not None:
+        raise HTTPException(status_code=409, detail="Draft is already confirmed")
+    result = calculate(ExtractedDraft.model_validate(draft.payload))
+    if not result.ready or result.total is None:
+        raise HTTPException(status_code=409, detail="Answer draft questions first")
+    number = next_quote_number(session, artisan_id)
+    customer = Customer(artisan_id=artisan_id, name=result.customer_name)
+    session.add(customer)
+    session.flush()
+    quote = Quote(artisan_id=artisan_id, customer_id=customer.id, quote_number=number)
+    session.add(quote)
+    session.flush()
+    version = QuoteVersion(quote_id=quote.id, version_number=1, payload=draft.payload.copy(), total=result.total)
+    session.add(version)
+    session.flush()
+    quote.current_version_id = version.id
+    draft.confirmed_at = now()
+    session.commit()
+    return quote_view(session, quote)
+
+
+@app.get("/quotes")
+def list_quotes(session: Session = Depends(get_session), artisan_id: str = Depends(get_current_artisan_id)) -> list[dict]:
+    quotes = session.scalars(select(Quote).where(Quote.artisan_id == artisan_id).order_by(Quote.created_at.desc())).all()
+    return [quote_view(session, quote) for quote in quotes]
+
+
+@app.get("/quotes/{quote_id}")
+def get_quote(quote_id: str, session: Session = Depends(get_session),
+              artisan_id: str = Depends(get_current_artisan_id)) -> dict:
+    quote = owned_quote(session, quote_id, artisan_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    return quote_view(session, quote)
+
+
+@app.patch("/quotes/{quote_id}/status")
+def mark_quote_sent(quote_id: str, request: QuoteStatusRequest,
+                    session: Session = Depends(get_session),
+                    artisan_id: str = Depends(get_current_artisan_id)) -> dict:
+    quote = session.scalar(select(Quote).where(Quote.id == quote_id, Quote.artisan_id == artisan_id).with_for_update())
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    quote.status = request.status
+    session.commit()
+    return quote_view(session, quote)
+
+
+def pdf_response(session: Session, quote: Quote, version: QuoteVersion, *,
+                 kind: str, issued_at) -> Response:
+    artisan = session.get(Artisan, quote.artisan_id)
+    customer = session.get(Customer, quote.customer_id)
+    try:
+        content = make_pdf(
+            artisan=artisan, customer=customer, quote=quote, version=version,
+            kind=kind, issued_at=issued_at, logo_bytes=load_logo(artisan.logo_url),
+        )
+    except ValueError:
+        raise HTTPException(status_code=409, detail="Quote version cannot be printed") from None
+    filename = f"{kind}-Q{quote.quote_number:04d}-V{version.version_number}.pdf"
+    return Response(
+        content=content, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "private, no-store"},
+    )
+
+
+@app.get("/quotes/{quote_id}/pdf")
+def current_quote_pdf(quote_id: str, session: Session = Depends(get_session),
+                      artisan_id: str = Depends(get_current_artisan_id)) -> Response:
+    quote = owned_quote(session, quote_id, artisan_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    version = session.get(QuoteVersion, quote.current_version_id)
+    return pdf_response(session, quote, version, kind="quotation", issued_at=version.created_at)
+
+
+@app.get("/quotes/{quote_id}/versions/{version_id}/pdf")
+def version_quote_pdf(quote_id: str, version_id: str, session: Session = Depends(get_session),
+                      artisan_id: str = Depends(get_current_artisan_id)) -> Response:
+    quote = owned_quote(session, quote_id, artisan_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    version = session.scalar(select(QuoteVersion).where(QuoteVersion.id == version_id,
+                                                        QuoteVersion.quote_id == quote.id))
+    if version is None:
+        raise HTTPException(status_code=404, detail="Version not found")
+    return pdf_response(session, quote, version, kind="quotation", issued_at=version.created_at)
+
+
+@app.post("/quotes/{quote_id}/invoice")
+def create_invoice(quote_id: str, session: Session = Depends(get_session),
+                   artisan_id: str = Depends(get_current_artisan_id)) -> dict:
+    quote = owned_quote(session, quote_id, artisan_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    version = session.get(QuoteVersion, quote.current_version_id)
+    invoice = session.scalar(select(Invoice).where(Invoice.quote_version_id == version.id))
+    if invoice is None:
+        invoice = Invoice(quote_id=quote.id, quote_version_id=version.id)
+        session.add(invoice)
+        session.commit()
+    return {"id": invoice.id, "quote_id": quote.id, "version_id": version.id,
+            "number": f"INV-{quote.quote_number:04d}-V{version.version_number}",
+            "pdf_url": f"/quotes/{quote.id}/invoices/{invoice.id}/pdf"}
+
+
+@app.get("/quotes/{quote_id}/invoices/{invoice_id}/pdf")
+def invoice_pdf(quote_id: str, invoice_id: str, session: Session = Depends(get_session),
+                artisan_id: str = Depends(get_current_artisan_id)) -> Response:
+    quote = owned_quote(session, quote_id, artisan_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    invoice = session.scalar(select(Invoice).where(Invoice.id == invoice_id, Invoice.quote_id == quote.id))
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    version = session.get(QuoteVersion, invoice.quote_version_id)
+    return pdf_response(session, quote, version, kind="invoice", issued_at=invoice.created_at)
+
+
+@app.post("/quotes/{quote_id}/revisions")
+async def create_revision(quote_id: str, text: str | None = Form(default=None),
+                          file: UploadFile | None = File(default=None),
+                          extractor: RevisionExtractor | None = Depends(get_revision_extractor),
+                          session: Session = Depends(get_session),
+                          artisan_id: str = Depends(get_current_artisan_id)) -> dict:
+    quote = owned_quote(session, quote_id, artisan_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    text, data, mime_type = await parse_input(text, file)
+    if extractor is None:
+        raise HTTPException(status_code=502, detail="Extraction is unavailable")
+    try:
+        base = session.get(QuoteVersion, quote.current_version_id)
+        base_draft = ExtractedDraft.model_validate(base.payload)
+        instruction = await extractor.extract_revision(
+            text=text, data=data, mime_type=mime_type, context=revision_context(base_draft)
+        )
+    except ProviderFailure:
+        raise HTTPException(status_code=502, detail="Extraction failed") from None
+    revised, _ = apply_revision(base_draft, instruction)
+    changes = diff_drafts(base_draft, revised)
+    row, _ = save_draft(session, artisan_id, revised, kind="revision", quote_id=quote.id,
+                        base_version_id=base.id, changes=changes)
+    session.commit()
+    return response_for(row)
+
+
+@app.post("/quotes/{quote_id}/revisions/{draft_id}/confirm")
+def confirm_revision(quote_id: str, draft_id: str, session: Session = Depends(get_session),
+                     artisan_id: str = Depends(get_current_artisan_id)) -> dict:
+    quote = session.scalar(select(Quote).where(Quote.id == quote_id, Quote.artisan_id == artisan_id).with_for_update())
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    draft = session.scalar(select(Draft).where(Draft.id == draft_id, Draft.artisan_id == artisan_id,
+                                               Draft.quote_id == quote_id, Draft.kind == "revision").with_for_update())
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    if draft.confirmed_at is not None or draft.base_version_id != quote.current_version_id:
+        raise HTTPException(status_code=409, detail="Revision is no longer current")
+    result = calculate(ExtractedDraft.model_validate(draft.payload))
+    if not result.ready or result.total is None or not draft.changes:
+        raise HTTPException(status_code=409, detail="Answer revision questions first")
+    number = session.scalar(select(func.max(QuoteVersion.version_number)).where(QuoteVersion.quote_id == quote.id)) + 1
+    version = QuoteVersion(quote_id=quote.id, version_number=number, payload=draft.payload.copy(), total=result.total)
+    session.add(version)
+    session.flush()
+    quote.current_version_id = version.id
+    draft.confirmed_at = now()
+    session.commit()
+    return quote_view(session, quote)

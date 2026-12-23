@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&amp;family=Noto+Sans:wght@500;700;800&amp;display=swap">
+<style>
+body{margin:0}a{color:#0B7A3B}a:hover{color:#063D23}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid #F4C542;outline-offset:3px}
+.bar{position:absolute;left:-3px;bottom:0;width:6px;border-radius:3px;transform-origin:bottom;animation:breathe 2.8s ease-in-out infinite}
+.live .bar{animation:talk .7s ease-in-out infinite}
+@keyframes breathe{50%{transform:scaleY(.55);opacity:.55}}
+@keyframes talk{50%{transform:scaleY(.2)}}
+@keyframes ring{from{transform:scale(1);opacity:.7}to{transform:scale(1.75);opacity:0}}
+@keyframes blob{50%{border-radius:56% 44% 47% 53% / 46% 54% 46% 54%;transform:scale(1.04)}}
+@keyframes print{from{transform:translateY(-100%)}}
+@keyframes rise{from{transform:translateY(40px);opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;background:#063D23;color:#FFFFFF;font-family:Manrope,'Noto Sans',sans-serif">
+
+<div style="position:absolute;left:20px;right:20px;top:36px;display:flex;align-items:center;gap:12px">
+<div data-picture-slot="" style="width:48px;height:48px;border-radius:50%;background:#B7F2C8;color:#063D23;font-size:11px;display:flex;align-items:center;justify-content:center">You</div>
+<div style="flex:1"><div style="font-size:13px;color:#B9D8C6">{{ hello }}</div><div style="font-size:17px;font-weight:800">Oga Musa</div></div>
+<button onClick="{{ nextLang }}" aria-label="Change language" style="min-height:44px;padding:0 16px;border-radius:22px;border:1.5px solid #3D7A58;background:transparent;color:#FFFFFF;font-size:14px;font-weight:700">{{ langName }}</button>
+</div>
+
+<sc-if value="{{ notPrinted }}" hint-placeholder-val="{{ true }}">
+<h1 style="position:absolute;left:20px;right:20px;top:104px;margin:0;text-align:center;font-size:28px;font-weight:800">{{ headline }}</h1>
+
+<div class="{{ liveClass }}" style="position:absolute;left:195px;top:318px;width:0;height:0">
+<sc-for list="{{ bars }}" as="b" hint-placeholder-count="48">
+<div style="{{ b.wrap }}"><div class="bar" style="{{ b.bar }}"></div></div>
+</sc-for>
+<div aria-hidden="true" style="position:absolute;left:-92px;top:-92px;width:184px;height:184px;border-radius:50%;border:2px solid #5BE08A;animation:ring 2.4s ease-out infinite"></div>
+<div aria-hidden="true" style="position:absolute;left:-92px;top:-92px;width:184px;height:184px;border-radius:50%;border:2px solid #5BE08A;animation:ring 2.4s ease-out 1.2s infinite both"></div>
+<div aria-hidden="true" style="position:absolute;left:-90px;top:-90px;width:180px;height:180px;border-radius:50%;background:#5BE08A;animation:blob 4s ease-in-out infinite"></div>
+<button onClick="{{ tapOrb }}" aria-label="{{ orbLabel }}" style="position:absolute;left:-90px;top:-90px;width:180px;height:180px;border-radius:50%;border:0;background:transparent;color:#063D23;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px">
+<sc-if value="{{ idle }}" hint-placeholder-val="{{ true }}"><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></sc-if>
+<sc-if value="{{ listening }}" hint-placeholder-val="{{ false }}"><span style="width:44px;height:44px;border-radius:10px;background:#063D23"></span></sc-if>
+<span style="font-size:18px;font-weight:800">{{ orbWord }}</span>
+</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ idle }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;left:20px;right:20px;top:478px;display:flex;justify-content:space-between">
+<a href="Snap.dc.html" style="min-height:48px;display:flex;align-items:center;gap:8px;padding:0 16px;border-radius:24px;background:#0E5232;color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:700"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Snap</a><a href="Type.dc.html" style="min-height:48px;display:flex;align-items:center;gap:8px;padding:0 16px;border-radius:24px;background:#0E5232;color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:700"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg>Type</a><a href="Reading.dc.html" style="min-height:48px;display:flex;align-items:center;gap:8px;padding:0 16px;border-radius:24px;background:#0E5232;color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:700"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M3 17l5-5 4 4 3-3 6 6"></path></svg>Screenshot</a>
+</div>
+<div style="position:absolute;left:0;right:0;bottom:0;height:284px;background:#F2FBF5;border-radius:32px 32px 0 0;color:#0E1F16;animation:rise .6s ease-out both">
+<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 24px 4px"><h2 style="margin:0;font-size:17px;font-weight:800">Your quotes</h2><a href="Quotes.dc.html" style="min-height:44px;display:flex;align-items:center;font-size:14px;font-weight:700">See all</a></div>
+<div style="position:relative;height:210px;margin:0 20px">
+<div aria-hidden="true" style="position:absolute;left:18px;right:18px;top:0;height:80px;border-radius:14px;background:#CBE8D7;transform:rotate(3deg)"></div>
+<a href="Quote.dc.html" style="position:absolute;left:0;right:0;top:12px;display:block;background:#FFFFFF;border-radius:16px 16px 0 0;padding:16px 18px;color:#0E1F16;text-decoration:none">
+<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:16px;font-weight:800">Mrs Adeyemi</span><span style="font-size:12px;font-weight:800;color:#063D23;background:#B7F2C8;border-radius:8px;padding:4px 10px">Sent</span></div>
+<div style="font-size:14px;color:#4B6355;margin-top:2px">Kitchen cabinets</div>
+<div style="border-top:2px dashed #CBE8D7;margin:12px 0"></div>
+<div style="font-size:30px;font-weight:800">₦5,000,000</div>
+<div aria-hidden="true" style="position:absolute;left:0;right:0;top:100%;height:10px;background:linear-gradient(135deg,#FFFFFF 50%,transparent 50%) 0 0/14px 14px,linear-gradient(225deg,#FFFFFF 50%,transparent 50%) 0 0/14px 14px"></div>
+</a>
+<div style="position:absolute;left:0;right:0;top:168px;display:flex;justify-content:space-between;font-size:14px;padding:12px 18px;background:#FFFFFF;border-radius:14px"><span style="font-weight:700">Mr Okafor · Wardrobe</span><span style="font-weight:800">₦850,000</span></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ listening }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:20px;right:20px;top:500px;padding:20px;border-radius:24px;background:#0E5232;font-size:19px;line-height:1.5;font-weight:700;text-align:center">Call customer name, material, price and workmanship.</div>
+<div style="position:absolute;left:0;right:0;bottom:52px;text-align:center;font-size:15px;color:#B9D8C6">Tap the circle when you finish</div>
+</sc-if>
+
+<sc-if value="{{ recorded }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:20px;right:20px;top:486px;display:flex;flex-direction:column;gap:12px">
+<button style="height:64px;border-radius:32px;border:0;background:#0E5232;color:#FFFFFF;font-size:17px;font-weight:800">&#9654;&#xFE0E; Hear am · 0:14</button>
+<button onClick="{{ send }}" style="height:64px;border-radius:32px;border:0;background:#FFFFFF;color:#063D23;font-size:19px;font-weight:800">Send am</button>
+<button onClick="{{ reset }}" style="height:52px;border-radius:26px;border:1.5px solid #3D7A58;background:transparent;color:#FFFFFF;font-size:16px;font-weight:700">Talk again</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ printed }}" hint-placeholder-val="{{ false }}">
+<h1 style="position:absolute;left:20px;right:20px;top:100px;margin:0;text-align:center;font-size:24px;font-weight:800">E don ready. Check am.</h1>
+<div style="position:absolute;left:24px;right:24px;top:150px;height:16px;border-radius:8px;background:#021F11;z-index:2"></div>
+<div style="position:absolute;left:36px;right:36px;top:158px;height:520px;overflow:hidden">
+<div style="background:#FFFFFF;color:#0E1F16;padding:24px 22px;animation:print 1.6s steps(22,end) both">
+<div style="display:flex;justify-content:space-between;font-size:13px;color:#4B6355"><span>For Mr A</span><span style="font-weight:800;color:#8A5300">Not saved yet</span></div>
+<div style="border-top:2px dashed #CBE8D7;margin:14px 0"></div>
+<div style="display:flex;justify-content:space-between;font-size:15px;padding:9px 0"><span>Cabinets and wood</span><strong>₦3,900,000</strong></div>
+<div style="display:flex;justify-content:space-between;font-size:15px;padding:9px 0"><span>Fittings</span><strong>₦500,000</strong></div>
+<div style="display:flex;justify-content:space-between;font-size:15px;padding:9px 0"><span>Workmanship</span><strong>₦500,000</strong></div>
+<div style="display:flex;justify-content:space-between;font-size:15px;padding:9px 0"><span>Transport</span><strong>₦100,000</strong></div>
+<div style="border-top:2px dashed #CBE8D7;margin:14px 0"></div>
+<div style="font-size:13px;color:#4B6355">Total</div>
+<div style="font-size:36px;font-weight:800;color:#0B7A3B">₦5,000,000</div>
+</div>
+</div>
+<a href="Confirm.dc.html" style="position:absolute;left:24px;right:24px;bottom:92px;height:60px;border-radius:30px;background:#5BE08A;color:#063D23;text-decoration:none;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;animation:rise .5s ease-out 1.6s both">Check am</a>
+<button onClick="{{ reset }}" style="position:absolute;left:24px;right:24px;bottom:30px;height:48px;border-radius:24px;border:1.5px solid #3D7A58;background:transparent;color:#FFFFFF;font-size:15px;font-weight:700">Talk again</button>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+state = { step: 'idle', lang: 0 };
+renderVals() {
+const step = this.state.step || 'idle';
+const langs = [
+{ name: 'Pidgin', hello: 'How far,', headline: 'Talk the job' },
+{ name: 'Yorùbá', hello: 'Ẹ káàbọ̀,', headline: 'Sọ iṣẹ́ náà' },
+{ name: 'Hausa', hello: 'Sannu,', headline: 'Faɗi aikin' },
+{ name: 'Igbo', hello: 'Nnọọ,', headline: 'Kwuo ọrụ ahụ' },
+{ name: 'English', hello: 'Welcome,', headline: 'Say the job' }
+];
+const i = this.state.lang || 0;
+const bars = Array.from({ length: 48 }, (_, n) => {
+const h = 18 + ((n * 37) % 30);
+return {
+wrap: 'position:absolute;left:0;top:0;width:0;height:0;transform:rotate(' + (n * 7.5) + 'deg)',
+bar: 'bottom:108px;height:' + h + 'px;background:' + (n % 3 === 0 ? '#B7F2C8' : '#2FA562') + ';animation-delay:-' + ((n % 9) * 0.17).toFixed(2) + 's'
+};
+});
+return {
+idle: step === 'idle', listening: step === 'listening', printed: step === 'printed', notPrinted: step !== 'printed',
+liveClass: step === 'listening' ? 'live' : '',
+orbWord: step === 'listening' ? 'Done' : step === 'recorded' ? 'Saved' : 'Tap to talk',
+recorded: step === 'recorded',
+orbLabel: step === 'listening' ? 'Stop recording' : 'Start recording',
+langName: langs[i].name, hello: langs[i].hello,
+headline: step === 'listening' ? 'I dey hear you…' : step === 'recorded' ? 'You wan send am?' : langs[i].headline,
+bars,
+send: () => this.setState({ step: 'printed' }),
+nextLang: () => this.setState({ lang: (i + 1) % langs.length }),
+tapOrb: () => this.setState({ step: step === 'idle' ? 'listening' : 'recorded' }),
+reset: () => this.setState({ step: 'idle' })
+};
+}
+}
+</script>
+</body>
+</html>

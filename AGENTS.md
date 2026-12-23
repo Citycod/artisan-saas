@@ -1,0 +1,55 @@
+# Artisan quotation app (name to be decided)
+
+## Product
+A mobile app for Nigerian artisans of every trade, with or without formal
+education. A voice note, typed text, photo or screenshot becomes a checked,
+professional quotation or invoice that the artisan shares from his own WhatsApp.
+
+## Stack
+- Mobile: Flutter, Android first (`/app`)
+- Backend: Python, FastAPI, PostgreSQL (`/backend`)
+- AI runs only on the backend. No AI keys in the app.
+
+## MVP scope
+- Phone number and OTP sign-up
+- Three main buttons: Talk, Snap, My quotes
+- Voice, text, photo and screenshot input
+- Sharing into the app from WhatsApp
+- Confirm and edit screen, total read back aloud
+- Branded PDF quotation and invoice
+- Revisions with version history
+
+## Not in the MVP
+Payment links, plans and quotas, client progress page, iOS, WhatsApp API or
+bot, admin dashboard. Do not add them, not even as stubs.
+
+## Rules that never change
+1. The AI never invents a price, quantity or customer name. Missing means null,
+   and the artisan is asked.
+2. Code does all arithmetic, never the AI.
+3. Money is stored as whole naira integers.
+4. Nothing becomes a quote or gets shared until the artisan confirms it.
+5. A revision creates a new version. Old versions are never overwritten.
+6. Never log audio, images, transcripts, names or phone numbers.
+7. Secrets come from environment variables and are never committed.
+
+## Build order
+1. Draft extraction API (voice, text, photo)
+2. Save quotes, confirm, revisions (database)
+3. PDF generation
+4. Flutter: Talk, Snap, confirm and edit
+5. Flutter: My quotes, share to WhatsApp, share into app
+6. OTP sign-up and per-artisan access control
+7. Deploy and tester build
+
+## How to work
+- Do only the current step. If something is unclear or out of scope, ask.
+- Explain any new dependency before adding it.
+- Write tests with each feature and run them before saying you are done.
+- End each step with: files changed, test output, how to run it, what is not
+  done, and any assumption you made.
+
+## Reference
+- `docs/PRD.md`: product requirements. If it conflicts with this file, ask.
+- `docs/prompts/`: one prompt per step.
+- Update `docs/PROGRESS.md` at the end of every step.

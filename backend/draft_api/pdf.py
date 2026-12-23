@@ -1,0 +1,178 @@
+"""Render confirmed quote versions as phone-readable PDFs."""
+
+from datetime import datetime
+from html import escape
+from importlib.resources import files
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image as PillowImage
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.pagesizes import A5
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import Image, LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from .calculator import calculate
+from .models import ExtractedDraft
+from .tables import Artisan, Customer, Quote, QuoteVersion
+
+
+FOREST = colors.HexColor("#063D23")
+LEAF = colors.HexColor("#0B7A3B")
+PALE = colors.HexColor("#E8F7EE")
+MUTED = colors.HexColor("#4B6355")
+LINE = colors.HexColor("#CBE8D7")
+FONT = "ArtisanNotoSans"
+
+
+def register_font() -> None:
+    if FONT not in pdfmetrics.getRegisteredFontNames():
+        path = files("fontpkg_noto_sans").joinpath("files", "NotoSans[wdth,wght].ttf")
+        pdfmetrics.registerFont(TTFont(FONT, str(path)))
+
+
+def money(value: int) -> str:
+    return f"₦{value:,}"
+
+
+def safe_text(value: str | None) -> str:
+    return escape(value or "")
+
+
+def load_logo(logo_url: str | None) -> bytes | None:
+    """Accept only a local PNG/JPEG under backend/assets/logos for now."""
+    if not logo_url:
+        return None
+    root = (Path(__file__).resolve().parents[1] / "assets" / "logos").resolve()
+    path = (Path(__file__).resolve().parents[1] / logo_url).resolve()
+    if not path.is_relative_to(root) or path.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
+        return None
+    try:
+        if path.stat().st_size > 2 * 1024 * 1024:
+            return None
+        data = path.read_bytes()
+        with PillowImage.open(BytesIO(data)) as image:
+            image.verify()
+        return data
+    except (OSError, ValueError):
+        return None
+
+
+def make_pdf(*, artisan: Artisan, customer: Customer, quote: Quote, version: QuoteVersion,
+             kind: str, issued_at: datetime, logo_bytes: bytes | None = None) -> bytes:
+    if kind not in {"quotation", "invoice"}:
+        raise ValueError("Invalid document type")
+    extracted = ExtractedDraft.model_validate(version.payload)
+    checked = calculate(extracted)
+    if not checked.ready or checked.total != version.total:
+        raise ValueError("Stored quote version is inconsistent")
+    register_font()
+
+    normal = ParagraphStyle("normal", fontName=FONT, fontSize=9.5, leading=14, textColor=FOREST)
+    small = ParagraphStyle("small", parent=normal, fontSize=8, leading=11, textColor=MUTED)
+    label = ParagraphStyle("label", parent=normal, fontSize=8, leading=11, textColor=MUTED)
+    right = ParagraphStyle("right", parent=normal, alignment=TA_RIGHT)
+    right_small = ParagraphStyle("right_small", parent=small, alignment=TA_RIGHT)
+    heading = ParagraphStyle("heading", parent=normal, fontSize=18, leading=22, textColor=FOREST)
+    title = ParagraphStyle("title", parent=normal, fontSize=14, leading=18, textColor=LEAF)
+    total_style = ParagraphStyle("total", parent=right, fontSize=16, leading=20, textColor=LEAF)
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=A5, leftMargin=13 * mm, rightMargin=13 * mm,
+        topMargin=15 * mm, bottomMargin=17 * mm,
+        title=f"{kind.title()} Q-{quote.quote_number:04d} V{version.version_number}",
+        author=artisan.business_name or "Artisan",
+    )
+    width = A5[0] - 26 * mm
+    story = []
+
+    business = artisan.business_name or "Business name not set"
+    business_block = [Paragraph(safe_text(business), heading)]
+    if artisan.phone:
+        business_block.append(Paragraph(safe_text(artisan.phone), small))
+    if logo_bytes:
+        logo = Image(BytesIO(logo_bytes), width=18 * mm, height=18 * mm, kind="proportional")
+        header = Table([[logo, business_block]], colWidths=[22 * mm, width - 22 * mm])
+    else:
+        header = Table([[business_block]], colWidths=[width])
+    header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+    story.extend([header, Spacer(1, 8 * mm)])
+
+    number = f"Q-{quote.quote_number:04d}"
+    if kind == "invoice":
+        number = f"INV-{quote.quote_number:04d}-V{version.version_number}"
+    story.extend([
+        Paragraph(kind.upper(), title), Spacer(1, 2 * mm),
+        Paragraph(f"{safe_text(number)} · Version {version.version_number}", normal),
+        Paragraph(f"Date: {issued_at:%d %b %Y}", small),
+        Spacer(1, 5 * mm),
+        Paragraph("CUSTOMER", label), Paragraph(safe_text(customer.name), normal),
+        Spacer(1, 6 * mm),
+    ])
+
+    item_width = width - (37 + 60 + 70) * mm / 3
+    col_widths = [item_width, 37 * mm / 3, 60 * mm / 3, 70 * mm / 3]
+    rows = [[Paragraph("ITEM", small), Paragraph("QTY", small),
+             Paragraph("UNIT PRICE", right_small), Paragraph("AMOUNT", right_small)]]
+    for item in extracted.items:
+        amount = item.amount if item.amount is not None else int(item.quantity * item.unit_price)
+        quantity = f"{item.quantity:g}" if item.quantity is not None else "—"
+        if item.unit:
+            quantity += f" {item.unit}"
+        rows.append([
+            Paragraph(safe_text(item.description), normal),
+            Paragraph(safe_text(quantity), small),
+            Paragraph(money(item.unit_price) if item.unit_price is not None else "—", right_small),
+            Paragraph(money(amount), right),
+        ])
+    table = LongTable(rows, colWidths=col_widths, repeatRows=1, hAlign="LEFT")
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), PALE),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.5, LINE),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.3, LINE),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.extend([table, Spacer(1, 5 * mm)])
+
+    summary = []
+    if extracted.workmanship is not None:
+        summary.append([Paragraph("Workmanship", normal), Paragraph(money(extracted.workmanship), right)])
+    if extracted.transport is not None:
+        summary.append([Paragraph("Transport", normal), Paragraph(money(extracted.transport), right)])
+    summary.append([Paragraph("TOTAL", normal), Paragraph(money(version.total), total_style)])
+    totals = Table(summary, colWidths=[width * 0.5, width * 0.5])
+    totals.setStyle(TableStyle([
+        ("LINEABOVE", (0, -1), (-1, -1), 1, LEAF),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    story.extend([totals, Spacer(1, 5 * mm)])
+
+    if extracted.materials_and_finish:
+        story.append(Paragraph("MATERIALS AND FINISH", label))
+        for detail in extracted.materials_and_finish:
+            story.append(Paragraph(safe_text(detail), normal))
+
+    def footer(canvas, document):
+        canvas.saveState()
+        canvas.setStrokeColor(LINE)
+        canvas.line(13 * mm, 13 * mm, A5[0] - 13 * mm, 13 * mm)
+        canvas.setFont(FONT, 7)
+        canvas.setFillColor(MUTED)
+        canvas.drawRightString(A5[0] - 13 * mm, 9 * mm, f"Page {document.page}")
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    return buffer.getvalue()

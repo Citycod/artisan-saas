@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Check the quote</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap">
+<style>
+body{margin:0}a{color:#FFFFFF}a:hover{color:#B7F2C8}a.r,a.r:hover{color:#0E1F16;text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+@keyframes in{from{transform:translateX(30px);opacity:0}}
+.r{width:100%;min-height:56px;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0;border:0;border-bottom:2px dashed #CBE8D7;background:transparent;color:#0E1F16;font-size:16px;text-align:left;animation:in .4s ease-out both}
+a:focus-visible,button:focus-visible{outline:3px solid #F4C542;outline-offset:3px}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#063D23;color:#FFFFFF;font-family:Manrope,sans-serif;display:flex;flex-direction:column;padding:32px 20px 24px;gap:12px">
+<a href="Home.dc.html" style="min-height:44px;display:flex;align-items:center;font-size:15px;font-weight:700">Back</a>
+<h1 style="margin:0;font-size:28px;font-weight:800">Check am well</h1>
+<div style="font-size:15px;color:#B9D8C6">Tap any line to fix am.</div>
+<div style="background:#FFFFFF;color:#0E1F16;border-radius:24px;padding:14px 20px 20px">
+<a href="EditLine.dc.html" class="r"><span style="color:#4B6355">Customer</span><strong>Mr A</strong></a>
+<a href="EditLine.dc.html" class="r" style="animation-delay:0.1s"><span>Cabinets and wood</span><strong>₦3,900,000</strong></a>
+<a href="EditLine.dc.html" class="r" style="animation-delay:0.2s"><span>Fittings</span><strong>₦500,000</strong></a>
+<a href="EditLine.dc.html" class="r" style="animation-delay:0.3s"><span>Workmanship</span><strong>₦500,000</strong></a>
+<a href="EditLine.dc.html" class="r" style="animation-delay:0.4s"><span>Transport</span><strong>₦100,000</strong></a>
+<div style="display:flex;justify-content:space-between;align-items:center;padding-top:18px">
+<div><div style="font-size:14px;color:#4B6355">Total</div><div style="font-size:34px;font-weight:800;color:#0B7A3B">₦5,000,000</div></div>
+<button aria-label="Hear the total" style="width:60px;height:60px;border-radius:50%;border:0;background:#B7F2C8;display:flex;align-items:center;justify-content:center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#063D23" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"></path><path d="M17 8.5a5 5 0 0 1 0 7"></path></svg></button>
+</div>
+</div>
+<a href="Quote.dc.html" style="margin-top:auto;height:60px;display:flex;align-items:center;justify-content:center;border-radius:30px;background:#5BE08A;color:#063D23;font-size:18px;font-weight:800;text-decoration:none">E correct</a>
+<a href="Listen.dc.html" style="height:52px;display:flex;align-items:center;justify-content:center;border-radius:26px;border:1.5px solid #3D7A58;font-size:16px;font-weight:700;text-decoration:none">Change by voice</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

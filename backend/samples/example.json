@@ -1,0 +1,9 @@
+{
+  "language": "Pidgin",
+  "text": "Mr A need two cabinet. Each one na one million naira. Workmanship 400k, transport 100k.",
+  "expected": {
+    "items": [
+      {"description": "cabinet", "quantity": 2, "unit_price": 1000000}
+    ]
+  }
+}
