@@ -2,12 +2,14 @@ import pytest
 from fastapi.testclient import TestClient
 from io import BytesIO
 from pypdf import PdfReader
+from sqlalchemy import func, select
 
 from draft_api.db import get_session
 from draft_api.extractor import RevisionInstruction
 from draft_api.main import app, get_extractor, get_revision_extractor
 from draft_api.models import ExtractedDraft
 from draft_api.storage import get_current_artisan_id
+from draft_api.tables import WrongQuoteReport
 
 
 BASE = {
@@ -133,6 +135,24 @@ def test_quote_view_returns_backend_line_totals_for_each_version(setup):
     assert quote["versions"][0]["fields"]["items"][0]["line_total"] == 2_000_000
     listed = client.get("/quotes").json()
     assert listed[0]["versions"][0]["fields"]["items"][0]["line_total"] == 2_000_000
+
+
+def test_wrong_quote_report_saves_only_after_explicit_agreement(setup, test_session_factory):
+    client, _ = setup
+    quote = client.post("/quotes", json={"draft_id": make_draft(client)["id"]}).json()
+    url = f"/quotes/{quote['id']}/reports"
+    report = {"input_text": "I said oak cabinets", "correction": "Cabinets are oak", "agreed": False}
+    assert client.post(url, json=report).status_code == 400
+    assert client.post(url, json={**report, "agreed": True, "correction": "  "}).status_code == 400
+    with next(test_session_factory()) as session:
+        assert session.scalar(select(func.count(WrongQuoteReport.id))) == 0
+    saved = client.post(url, json={**report, "agreed": True})
+    assert saved.status_code == 200
+    with next(test_session_factory()) as session:
+        row = session.get(WrongQuoteReport, saved.json()["id"])
+        assert row.input_text == report["input_text"]
+        assert row.correction == report["correction"]
+        assert row.agreed_at is not None
 
 
 def test_confirmed_revision_resets_sent_status_for_new_version(setup):

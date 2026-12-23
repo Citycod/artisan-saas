@@ -74,6 +74,14 @@ void main() {
           200,
         );
       }
+      if (request.url.path.endsWith('/reports')) {
+        expect(jsonDecode(request.body), {
+          'input_text': 'I said oak',
+          'correction': 'Oak cabinets',
+          'agreed': true,
+        });
+        return http.Response(jsonEncode({'id': 'report-1'}), 200);
+      }
       if (request.url.path.endsWith('/revisions')) {
         return http.Response(
           jsonEncode({
@@ -112,11 +120,16 @@ void main() {
       '%PDF'.codeUnits,
     );
     expect((await api.markSent('quote-1')).status, 'sent');
+    expect(
+      await api.reportWrongQuote('quote-1', 'I said oak', 'Oak cabinets'),
+      'report-1',
+    );
     expect(calls, [
       'POST /quotes/quote-1/revisions',
       'POST /quotes/quote-1/invoice',
       'GET /quotes/quote-1/invoices/invoice-1/pdf',
       'PATCH /quotes/quote-1/status',
+      'POST /quotes/quote-1/reports',
     ]);
   });
 

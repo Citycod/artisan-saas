@@ -492,6 +492,19 @@ class _QuoteScreenState extends State<QuoteScreen> {
                       height: 52,
                       onPressed: _busy ? null : _revise,
                     ),
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ReportWrongQuoteScreen(
+                                  quote: quote,
+                                  gateway: widget.gateway,
+                                ),
+                              ),
+                            ),
+                      child: const Text('Report wrong quote'),
+                    ),
                   ],
                 ),
               ),
@@ -1156,6 +1169,207 @@ class _RevisionReviewScreenState extends State<RevisionReviewScreen> {
                   child: const Text('Cancel'),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class ReportWrongQuoteScreen extends StatefulWidget {
+  const ReportWrongQuoteScreen({
+    super.key,
+    required this.quote,
+    required this.gateway,
+  });
+  final QuoteData quote;
+  final QuoteGateway gateway;
+  @override
+  State<ReportWrongQuoteScreen> createState() => _ReportWrongQuoteScreenState();
+}
+
+class _ReportWrongQuoteScreenState extends State<ReportWrongQuoteScreen> {
+  late final _input = TextEditingController(
+    text: widget.quote.current.fields['transcript'] as String? ?? '',
+  );
+  final _correction = TextEditingController();
+  bool _agreed = false;
+  bool _busy = false;
+  bool _saved = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _correction.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy ||
+        !_agreed ||
+        _input.text.trim().isEmpty ||
+        _correction.text.trim().isEmpty) {
+      return;
+    }
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Send this report?'),
+        content: const Text(
+          'Your original input and correction will be saved for review.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('I agree, send'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.gateway.reportWrongQuote(
+        widget.quote.id,
+        _input.text.trim(),
+        _correction.text.trim(),
+      );
+      if (mounted) setState(() => _saved = true);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not save report. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.mint,
+    body: SafeArea(
+      child: Column(
+        children: [
+          _Back(onTap: () => Navigator.of(context).pop()),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+              child: _saved
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Report saved',
+                          style: AppTheme.text(
+                            29,
+                            color: AppColors.ink,
+                            weight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Thank you. Your correction is saved for review.',
+                          style: AppTheme.text(15, color: AppColors.muted),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Report wrong quote',
+                          style: AppTheme.text(
+                            29,
+                            color: AppColors.ink,
+                            weight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Tell us what you sent and how it should read. Nothing is saved until you agree to send this report.',
+                          style: AppTheme.text(15, color: AppColors.muted),
+                        ),
+                        const SizedBox(height: 22),
+                        Text(
+                          'Original input',
+                          style: AppTheme.text(
+                            15,
+                            color: AppColors.ink,
+                            weight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _input,
+                          maxLines: 4,
+                          maxLength: 5000,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            filled: true,
+                            fillColor: AppColors.paper,
+                            hintText: 'What did you say or send?',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Correct version',
+                          style: AppTheme.text(
+                            15,
+                            color: AppColors.ink,
+                            weight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _correction,
+                          maxLines: 4,
+                          maxLength: 5000,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            filled: true,
+                            fillColor: AppColors.paper,
+                            hintText: 'What should it say?',
+                          ),
+                        ),
+                        CheckboxListTile(
+                          value: _agreed,
+                          onChanged: _busy
+                              ? null
+                              : (value) =>
+                                    setState(() => _agreed = value ?? false),
+                          title: Text(
+                            'I agree to send this input and correction for review.',
+                            style: AppTheme.text(14, color: AppColors.ink),
+                          ),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        if (_error != null)
+                          Text(
+                            _error!,
+                            style: AppTheme.text(14, color: AppColors.danger),
+                          ),
+                        const SizedBox(height: 12),
+                        AppButton(
+                          label: _busy ? 'Saving...' : 'Send report',
+                          style: AppButtonStyle.primary,
+                          onPressed:
+                              _busy ||
+                                  !_agreed ||
+                                  _input.text.trim().isEmpty ||
+                                  _correction.text.trim().isEmpty
+                              ? null
+                              : _submit,
+                        ),
+                      ],
+                    ),
             ),
           ),
         ],

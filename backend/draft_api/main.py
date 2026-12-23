@@ -13,7 +13,7 @@ from .models import DraftResponse, ExtractedDraft, LineItem
 from .pdf import load_logo, make_pdf
 from .revision import apply_revision, diff_drafts, revision_context
 from .storage import ensure_artisan, get_current_artisan_id, next_quote_number, owned_quote, response_for, save_draft
-from .tables import Artisan, Customer, Draft, Invoice, Quote, QuoteVersion, now
+from .tables import Artisan, Customer, Draft, Invoice, Quote, QuoteVersion, WrongQuoteReport, now
 
 
 app = FastAPI(title="Artisan draft API", version="0.1.0")
@@ -38,6 +38,14 @@ class ConfirmRequest(BaseModel):
 
 class QuoteStatusRequest(BaseModel):
     status: Literal["sent"]
+
+
+class WrongQuoteReportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input_text: str
+    correction: str
+    agreed: bool
 
 
 def get_extractor() -> Extractor | None:
@@ -239,6 +247,23 @@ def mark_quote_sent(quote_id: str, request: QuoteStatusRequest,
     quote.status = request.status
     session.commit()
     return quote_view(session, quote)
+
+
+@app.post("/quotes/{quote_id}/reports")
+def report_wrong_quote(quote_id: str, request: WrongQuoteReportRequest,
+                       session: Session = Depends(get_session),
+                       artisan_id: str = Depends(get_current_artisan_id)) -> dict:
+    quote = owned_quote(session, quote_id, artisan_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    original, correction = request.input_text.strip(), request.correction.strip()
+    if not request.agreed or not original or not correction or len(original) > 5000 or len(correction) > 5000:
+        raise HTTPException(status_code=400, detail="Input, correction and agreement are required")
+    report = WrongQuoteReport(quote_id=quote.id, artisan_id=artisan_id,
+                              input_text=original, correction=correction, agreed_at=now())
+    session.add(report)
+    session.commit()
+    return {"id": report.id}
 
 
 def pdf_response(session: Session, quote: Quote, version: QuoteVersion, *,

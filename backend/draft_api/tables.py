@@ -94,3 +94,14 @@ class Invoice(Base):
     quote_id: Mapped[str] = mapped_column(ForeignKey("quotes.id"), nullable=False, index=True)
     quote_version_id: Mapped[str] = mapped_column(ForeignKey("quote_versions.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
+
+
+class WrongQuoteReport(Base):
+    __tablename__ = "wrong_quote_reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    quote_id: Mapped[str] = mapped_column(ForeignKey("quotes.id"), nullable=False, index=True)
+    artisan_id: Mapped[str] = mapped_column(ForeignKey("artisans.id"), nullable=False, index=True)
+    input_text: Mapped[str] = mapped_column(String(5000), nullable=False)
+    correction: Mapped[str] = mapped_column(String(5000), nullable=False)
+    agreed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -12,4 +12,6 @@ Home loads two recent quotes from `GET /quotes`. My quotes loads, searches and r
 
 ## Part C
 
-Pending.
+Android `ACTION_SEND` accepts one audio file, image or screenshot shared into the app, including a cold start. The native activity copies the granted URI into private cache, caps it at 15 MB, and sends only its cache path and kind to Flutter. Accepted extensions are JPEG, PNG, WebP, OGG, OPUS, M4A, MP3, WAV and AAC; the backend also checks file signatures. Audio opens the existing recorded Home state; images open Snap with the selected image. A successful upload deletes the cache copy. Cold-start Flutter tests cover audio and screenshot routing, and a debug APK compiles the Kotlin receiver. WhatsApp MIME variants and foreground delivery still require a real phone check.
+
+"Report wrong quote" asks the artisan to enter or check the original words and the correct version. The report screen requires a consent checkbox and a final confirmation; the backend rejects any request without agreement. It stores only the submitted text and correction after that agreement. The original audio or photo is not retained by this feedback tool, so a photo-based report requires the artisan to describe the original input in the form.

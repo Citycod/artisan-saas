@@ -29,12 +29,14 @@ class HomeScreen extends StatefulWidget {
     this.device,
     this.quoteGateway,
     this.pdfSharer,
+    this.initialRecordingPath,
   });
   final HomeVisualState initialState;
   final DraftGateway? gateway;
   final CaptureDevice? device;
   final QuoteGateway? quoteGateway;
   final PdfSharer? pdfSharer;
+  final String? initialRecordingPath;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -51,7 +53,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _quotesError = false;
   StreamSubscription<double>? _levels;
   double _level = 0;
-  String? _path;
+  late String? _path = widget.initialRecordingPath;
   bool _busy = false;
   bool _appActive = true;
   bool _routeVisible = true;

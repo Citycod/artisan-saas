@@ -19,6 +19,7 @@ class FakeQuotes implements QuoteGateway {
   int confirms = 0;
   int voiceRevisions = 0;
   int invoices = 0;
+  int reports = 0;
   Completer<QuoteData>? waitForConfirm;
   @override
   Future<List<QuoteData>> list() async {
@@ -76,6 +77,16 @@ class FakeQuotes implements QuoteGateway {
   Future<QuoteData> confirmRevision(String id, String draftId) async {
     confirms++;
     return waitForConfirm?.future ?? quote;
+  }
+
+  @override
+  Future<String> reportWrongQuote(
+    String id,
+    String input,
+    String correction,
+  ) async {
+    reports++;
+    return 'report-1';
   }
 
   @override
@@ -248,6 +259,38 @@ void main() {
     await tester.pump();
     expect(device.stops, 1);
     expect(find.text('Retry voice change'), findsOneWidget);
+  });
+
+  testWidgets('wrong quote report saves only after agreement', (tester) async {
+    final api = FakeQuotes();
+    await tester.pumpWidget(
+      host(ReportWrongQuoteScreen(quote: api.quote, gateway: api)),
+    );
+    await tester.enterText(find.byType(TextField).first, 'I said oak');
+    await tester.enterText(find.byType(TextField).last, 'Oak cabinets');
+    await tester.pump();
+    expect(
+      tester
+          .widget<AppButton>(find.widgetWithText(AppButton, 'Send report'))
+          .onPressed,
+      isNull,
+    );
+    expect(api.reports, 0);
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Send report'));
+    await tester.tap(find.text('Send report'));
+    await tester.pump();
+    expect(api.reports, 0);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(api.reports, 0);
+    await tester.tap(find.text('Send report'));
+    await tester.pump();
+    await tester.tap(find.text('I agree, send'));
+    await tester.pump();
+    expect(api.reports, 1);
+    expect(find.text('Report saved'), findsOneWidget);
   });
 
   testWidgets('typed revision opens review before confirmation', (

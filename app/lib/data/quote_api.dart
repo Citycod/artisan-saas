@@ -103,6 +103,7 @@ abstract class QuoteGateway {
   Future<InvoiceData> makeInvoice(String id);
   Future<List<int>> quotePdf(String id, {String? versionId});
   Future<List<int>> invoicePdf(String pdfUrl);
+  Future<String> reportWrongQuote(String id, String input, String correction);
 }
 
 class HttpQuoteGateway implements QuoteGateway {
@@ -243,6 +244,22 @@ class HttpQuoteGateway implements QuoteGateway {
   @override
   Future<List<int>> invoicePdf(String pdfUrl) async =>
       (await _request(http.Request('GET', _uri(pdfUrl)))).bodyBytes;
+  @override
+  Future<String> reportWrongQuote(
+    String id,
+    String input,
+    String correction,
+  ) async =>
+      (await _object(
+            'POST',
+            '/quotes/$id/reports',
+            body: {
+              'input_text': input,
+              'correction': correction,
+              'agreed': true,
+            },
+          ))['id']
+          as String;
 
   void dispose() => _client.close();
 }
