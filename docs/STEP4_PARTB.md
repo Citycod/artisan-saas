@@ -27,11 +27,11 @@ The result receipt and Check screen use the backend's `total`. Check displays qu
 ## Assumptions and limits
 
 - The current backend is the contract: `/drafts`, `PATCH /drafts/{id}`, and `POST /quotes`; the app does no arithmetic and has no Gemini key.
-- The backend is reachable from the emulator at `10.0.2.2`. A physical phone needs a reachable HTTPS URL passed through `--dart-define`.
+- The backend is reachable from the emulator at `10.0.2.2`. A physical phone on the laptop's Wi-Fi can use the laptop's LAN IPv4 in a debug build through `--dart-define`; profile and release builds require HTTPS.
 - The existing backend has no authentication yet. Sign-up and access control belong to Step 6.
 - Quote display, My quotes, WhatsApp sharing and share into app belong to Step 5.
 - Home's quotes panel is an empty state until Step 5. It contains no fake customer or price.
-- Unit prices and amounts are editable. If a price changes while its old amount is untouched, the app clears that amount for the backend to recompute; the backend remains the source of totals.
+- Unit prices and amounts are editable. Money input accepts whole-naira grouping with spaces, commas or dots and shows an error for invalid input. Existing amounts are never cleared silently; the user can explicitly remove one. The backend returns each calculated `line_total` and the overall total.
 - A text-to-speech voice is selected from the languages actually reported by the device, with English Nigeria preferred, then English UK, then English US. No Yoruba or Pidgin voice is assumed.
 
 On the `Medium_Phone_API_37.0` emulator, the on-device integration test reported `en-NG`, `en-GB`, and `en-US`; it did not report a Yoruba or Pidgin locale. The full list is printed by `flutter test integration_test/tts_languages_test.dart -d emulator-5554 --reporter expanded`.

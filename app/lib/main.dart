@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'screens/home_screen.dart';
+import 'navigation/capture_route_observer.dart';
 import 'screens/onboarding_screen.dart';
 import 'theme/app_theme.dart';
 
@@ -54,6 +55,7 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorObservers: [captureRouteObserver],
     title: 'Artisan Quote',
     debugShowCheckedModeBanner: false,
     theme: AppTheme.light,

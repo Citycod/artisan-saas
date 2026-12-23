@@ -31,7 +31,12 @@ class Question(BaseModel):
     message: str
 
 
+class DraftLineItem(LineItem):
+    line_total: int | None = Field(description="Backend-calculated whole-naira line total")
+
+
 class DraftResponse(ExtractedDraft):
+    items: list[DraftLineItem]
     total: int | None = Field(description="Calculated total, or null if incomplete or disputed")
     questions: list[Question]
     suggestions: list[Question]

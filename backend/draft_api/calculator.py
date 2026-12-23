@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from .models import DraftResponse, ExtractedDraft, Question
+from .models import DraftLineItem, DraftResponse, ExtractedDraft, Question
 
 
 def calculate(draft: ExtractedDraft) -> DraftResponse:
@@ -16,6 +16,7 @@ def calculate(draft: ExtractedDraft) -> DraftResponse:
         ask("items", "Wetin be the work and the items?")
 
     line_sum = 0
+    response_items: list[DraftLineItem] = []
     complete = bool(draft.items)
     for index, item in enumerate(draft.items):
         field = f"items.{index}"
@@ -41,6 +42,12 @@ def calculate(draft: ExtractedDraft) -> DraftResponse:
         if item.amount is None and (product is None or product != product.to_integral_value()):
             ask(f"{field}.amount", "How much this item cost?")
             complete = False
+        line_total = None
+        if item.amount is not None and item.amount > 0 and (product is None or Decimal(item.amount) == product):
+            line_total = item.amount
+        elif item.amount is None and product is not None and product > 0 and product == product.to_integral_value():
+            line_total = int(product)
+        response_items.append(DraftLineItem(**item.model_dump(), line_total=line_total))
         if item.amount is not None and item.amount > 0:
             line_sum += item.amount
         elif product is not None and product > 0 and product == product.to_integral_value():
@@ -65,5 +72,7 @@ def calculate(draft: ExtractedDraft) -> DraftResponse:
     for index, detail in enumerate(draft.unclear):
         ask(f"unclear.{index}", f"Abeg clarify this one: {detail}")
 
-    return DraftResponse(**draft.model_dump(), total=total, questions=questions,
+    response_fields = draft.model_dump()
+    response_fields["items"] = response_items
+    return DraftResponse(**response_fields, total=total, questions=questions,
                          suggestions=suggestions, ready=not questions)

@@ -10,14 +10,24 @@ import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
 import 'review_screens.dart';
 import 'home_screen.dart';
+import 'type_snap_screens.dart';
+
+enum UploadSource { text, image, voice }
 
 class UploadJob {
-  const UploadJob.text(this.text) : path = null, deleteAfterSuccess = false;
-  const UploadJob.file(this.path, {this.deleteAfterSuccess = false})
-    : text = null;
+  const UploadJob.text(this.text)
+    : path = null,
+      deleteAfterSuccess = false,
+      source = UploadSource.text;
+  const UploadJob.file(
+    this.path, {
+    this.deleteAfterSuccess = false,
+    this.source = UploadSource.image,
+  }) : text = null;
   final String? text;
   final String? path;
   final bool deleteAfterSuccess;
+  final UploadSource source;
 }
 
 class UploadScreen extends StatefulWidget {
@@ -40,6 +50,29 @@ class UploadScreen extends StatefulWidget {
 class _UploadScreenState extends State<UploadScreen> {
   bool _busy = false;
   bool _failed = false;
+
+  void _later() {
+    final destination = switch (widget.job.source) {
+      UploadSource.text => TypeScreen(
+        gateway: widget.gateway,
+        device: widget.device,
+        initialText: widget.job.text!,
+      ),
+      UploadSource.image => SnapScreen(
+        gateway: widget.gateway,
+        device: widget.device,
+        initialPath: widget.job.path,
+      ),
+      UploadSource.voice => null,
+    };
+    if (destination == null) {
+      Navigator.of(context).pop();
+    } else {
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute<void>(builder: (_) => destination));
+    }
+  }
 
   @override
   void initState() {
@@ -103,7 +136,7 @@ class _UploadScreenState extends State<UploadScreen> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
-                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                  onPressed: _busy ? null : _later,
                   child: Text(AppCopy.back, style: AppTheme.text(14)),
                 ),
               ),
@@ -161,7 +194,7 @@ class _UploadScreenState extends State<UploadScreen> {
                   label: AppCopy.later,
                   style: AppButtonStyle.outline,
                   height: 52,
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: _later,
                 ),
               ],
             ],

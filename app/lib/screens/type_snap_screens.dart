@@ -11,15 +11,21 @@ import '../widgets/app_button.dart';
 import 'upload_flow.dart';
 
 class TypeScreen extends StatefulWidget {
-  const TypeScreen({super.key, required this.gateway, required this.device});
+  const TypeScreen({
+    super.key,
+    required this.gateway,
+    required this.device,
+    this.initialText = '',
+  });
   final DraftGateway gateway;
   final CaptureDevice device;
+  final String initialText;
   @override
   State<TypeScreen> createState() => _TypeScreenState();
 }
 
 class _TypeScreenState extends State<TypeScreen> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initialText);
   bool _sending = false;
   @override
   void dispose() {
@@ -116,16 +122,22 @@ class _TypeScreenState extends State<TypeScreen> {
 }
 
 class SnapScreen extends StatefulWidget {
-  const SnapScreen({super.key, required this.gateway, required this.device});
+  const SnapScreen({
+    super.key,
+    required this.gateway,
+    required this.device,
+    this.initialPath,
+  });
   final DraftGateway gateway;
   final CaptureDevice device;
+  final String? initialPath;
   @override
   State<SnapScreen> createState() => _SnapScreenState();
 }
 
 class _SnapScreenState extends State<SnapScreen> {
   bool _picking = false;
-  String? _selected;
+  late String? _selected = widget.initialPath;
 
   Future<void> _pick({required bool camera}) async {
     if (_picking) return;

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:artisan_quote/data/capture_device.dart';
 import 'package:artisan_quote/data/draft_api.dart';
+import 'package:artisan_quote/navigation/capture_route_observer.dart';
 import 'package:artisan_quote/screens/home_screen.dart';
 import 'package:artisan_quote/screens/review_screens.dart';
 import 'package:artisan_quote/screens/type_snap_screens.dart';
@@ -24,20 +25,22 @@ const item = DraftItem(
   amount: 50000,
 );
 DraftData draft({
+  List<DraftItem> items = const [item],
   List<DraftQuestion> questions = const [],
   List<DraftQuestion> suggestions = const [],
   bool ready = true,
   int? statedTotal = 50000,
+  List<String> unclear = const [],
 }) => DraftData(
   id: 'draft-1',
   customerName: 'Ada',
-  items: const [item],
+  items: items,
   workmanship: null,
   transport: null,
   statedTotal: statedTotal,
   total: 50000,
   materialsAndFinish: const [],
-  unclear: const [],
+  unclear: unclear,
   transcript: 'Cabinet for Ada',
   questions: questions,
   suggestions: suggestions,
@@ -212,6 +215,82 @@ void main() {
     expect(find.textContaining('permission was refused'), findsOneWidget);
   });
 
+  testWidgets('background and hidden route stop an active recording', (
+    tester,
+  ) async {
+    final device = FakeDevice();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        navigatorKey: navigator,
+        navigatorObservers: [captureRouteObserver],
+        home: HomeScreen(gateway: FakeGateway(), device: device),
+      ),
+    );
+    await tester.tap(find.text('Tap to talk'));
+    await advance(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await advance(tester);
+    expect(device.stops, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await advance(tester);
+    await tester.tap(find.text('Talk again'));
+    await advance(tester);
+    expect(device.starts, 2);
+    expect(find.text('I dey hear you…'), findsOneWidget);
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+    );
+    await advance(tester);
+    expect(device.stops, 2);
+  });
+
+  testWidgets('Check voice recording stops when app backgrounds', (
+    tester,
+  ) async {
+    final device = FakeDevice();
+    await tester.pumpWidget(
+      host(CheckScreen(draft: draft(), gateway: FakeGateway(), device: device)),
+    );
+    await tester.ensureVisible(find.text('Change by voice'));
+    await tester.tap(find.text('Change by voice'));
+    await advance(tester);
+    expect(device.starts, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await advance(tester);
+    expect(device.stops, 1);
+    expect(find.text('Retry voice change'), findsOneWidget);
+  });
+
+  testWidgets('Missing voice answer stops when app backgrounds', (
+    tester,
+  ) async {
+    final device = FakeDevice();
+    await tester.pumpWidget(
+      host(
+        MissingScreen(
+          draft: draft(
+            ready: false,
+            questions: const [
+              DraftQuestion(field: 'items', message: 'What work?'),
+            ],
+          ),
+          gateway: FakeGateway(),
+          device: device,
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.text('Talk the answer'));
+    await tester.tap(find.text('Talk the answer'));
+    await advance(tester);
+    expect(device.starts, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await advance(tester);
+    expect(device.stops, 1);
+    expect(find.text('Retry voice answer'), findsOneWidget);
+  });
+
   testWidgets('Check shows suggestions and can confirm despite them', (
     tester,
   ) async {
@@ -254,6 +333,31 @@ void main() {
     expect(find.text('Check am'), findsOneWidget);
   });
 
+  testWidgets('computed line total appears when extracted amount is null', (
+    tester,
+  ) async {
+    const computed = DraftItem(
+      description: 'Cabinet',
+      quantity: '2',
+      unit: 'piece',
+      unitPrice: 25000,
+      amount: null,
+      lineTotal: 50000,
+    );
+    final data = draft(items: const [computed]);
+    final gateway = FakeGateway();
+    final device = FakeDevice();
+    await tester.pumpWidget(
+      host(HomeResultScreen(draft: data, gateway: gateway, device: device)),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('₦50,000'), findsWidgets);
+    await tester.pumpWidget(
+      host(CheckScreen(draft: data, gateway: gateway, device: device)),
+    );
+    expect(find.text('₦50,000'), findsWidgets);
+  });
+
   testWidgets('E correct ignores a second tap while confirmation is pending', (
     tester,
   ) async {
@@ -289,11 +393,92 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Fix a price'), findsOneWidget);
     await tester.tap(find.text('Use calculated total'));
     await advance(tester);
     expect(gateway.lastPatch, {'stated_total': 50000});
     expect(gateway.confirms, 0);
+  });
+
+  testWidgets('Fix a price chooses the second line', (tester) async {
+    const second = DraftItem(
+      description: 'Fittings',
+      quantity: '1',
+      unit: 'set',
+      unitPrice: 10000,
+      amount: 10000,
+    );
+    final gateway = FakeGateway();
+    final data = draft(
+      items: const [item, second],
+      statedTotal: 60000,
+      questions: const [
+        DraftQuestion(field: 'stated_total', message: 'Totals differ'),
+      ],
+      ready: false,
+    );
+    await tester.pumpWidget(
+      host(MissingScreen(draft: data, gateway: gateway, device: FakeDevice())),
+    );
+    await tester.tap(find.text('Fix a price'));
+    await advance(tester);
+    await tester.tap(find.text('Fittings'));
+    await advance(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Unit price'),
+      '12 000',
+    );
+    await tester.tap(find.text('Save change'));
+    await advance(tester);
+    final items = gateway.lastPatch!['items'] as List;
+    expect(items[0]['unit_price'], 50000);
+    expect(items[1]['unit_price'], 12000);
+    expect(items[1]['amount'], 10000);
+  });
+
+  testWidgets('money editor accepts grouping and rejects invalid input', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    await tester.pumpWidget(
+      host(CheckScreen(draft: draft(), gateway: gateway, device: FakeDevice())),
+    );
+    await tester.tap(find.text('Workmanship'));
+    await advance(tester);
+    await tester.enterText(find.byType(TextField).last, '400.50');
+    await tester.tap(find.text('Save change'));
+    await tester.pump();
+    expect(find.textContaining('whole-naira'), findsOneWidget);
+    expect(gateway.lastPatch, isNull);
+    await tester.enterText(find.byType(TextField).last, '400.000');
+    await tester.tap(find.text('Save change'));
+    await advance(tester);
+    expect(gateway.lastPatch, {'workmanship': 400000});
+  });
+
+  testWidgets('Check shows quantity but hides raw extraction fields', (
+    tester,
+  ) async {
+    final data = draft(
+      items: const [
+        DraftItem(
+          description: 'Cabinet',
+          quantity: '2',
+          unit: 'pieces',
+          unitPrice: 25000,
+          amount: null,
+          lineTotal: 50000,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      host(
+        CheckScreen(draft: data, gateway: FakeGateway(), device: FakeDevice()),
+      ),
+    );
+    expect(find.text('2 pieces'), findsOneWidget);
+    expect(find.text('Original words'), findsNothing);
+    expect(find.text('Unclear notes'), findsNothing);
+    expect(find.text('Stated total'), findsNothing);
   });
 
   testWidgets('Missing submits answer and opens Check', (tester) async {
@@ -336,6 +521,57 @@ void main() {
     );
   });
 
+  testWidgets('Fill am myself adds an item when extraction found none', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    final data = draft(
+      items: const [],
+      questions: const [
+        DraftQuestion(field: 'items', message: 'What is the work?'),
+      ],
+      ready: false,
+    );
+    await tester.pumpWidget(
+      host(MissingScreen(draft: data, gateway: gateway, device: FakeDevice())),
+    );
+    await tester.tap(find.text('Fill am myself'));
+    await advance(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Description'),
+      'Cabinet',
+    );
+    await tester.enterText(find.widgetWithText(TextField, 'Amount'), '50 000');
+    await tester.tap(find.text('Save change'));
+    await advance(tester);
+    final items = gateway.lastPatch!['items'] as List;
+    expect(items.single['description'], 'Cabinet');
+    expect(items.single['amount'], 50000);
+  });
+
+  testWidgets('Fill am myself maps an unclear note to a field', (tester) async {
+    final gateway = FakeGateway();
+    final data = draft(
+      unclear: const ['oak finish'],
+      questions: const [
+        DraftQuestion(field: 'unclear.0', message: 'Clarify oak finish'),
+      ],
+      ready: false,
+    );
+    await tester.pumpWidget(
+      host(MissingScreen(draft: data, gateway: gateway, device: FakeDevice())),
+    );
+    await tester.tap(find.text('Fill am myself'));
+    await advance(tester);
+    await tester.tap(find.text('Materials and finish'));
+    await advance(tester);
+    await tester.enterText(find.byType(TextField).last, 'Oak finish');
+    await tester.tap(find.text('Save change'));
+    await advance(tester);
+    expect(gateway.lastPatch!['unclear'], isEmpty);
+    expect(gateway.lastPatch!['materials_and_finish'], ['Oak finish']);
+  });
+
   testWidgets('Upload failed keeps retry job and retries', (tester) async {
     final gateway = FakeGateway()..failCreate = true;
     await tester.pumpWidget(
@@ -355,6 +591,46 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pump();
     expect(gateway.creates, 2);
+  });
+
+  testWidgets('Later after failure restores typed words and chosen photo', (
+    tester,
+  ) async {
+    final gateway = FakeGateway()..failCreate = true;
+    final device = FakeDevice();
+    await tester.pumpWidget(
+      host(
+        UploadScreen(
+          job: const UploadJob.text('Cabinet for Ada'),
+          gateway: gateway,
+          device: device,
+        ),
+      ),
+    );
+    await advance(tester);
+    await tester.tap(find.text('Later'));
+    await advance(tester);
+    expect(find.byType(TypeScreen), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Cabinet for Ada',
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      host(
+        UploadScreen(
+          key: const ValueKey('photo-upload'),
+          job: const UploadJob.file('screenshots/partb-snap.png'),
+          gateway: gateway,
+          device: device,
+        ),
+      ),
+    );
+    await advance(tester);
+    await tester.tap(find.text('Later'));
+    await advance(tester);
+    expect(find.byType(SnapScreen), findsOneWidget);
+    expect(find.text('Choose another'), findsOneWidget);
   });
 
   testWidgets('Part B screens fit 360x640 at 1.3x', (tester) async {

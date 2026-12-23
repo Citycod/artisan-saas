@@ -16,6 +16,7 @@ Map<String, dynamic> draftJson() => {
       'unit': 'piece',
       'unit_price': 10000,
       'amount': 20000,
+      'line_total': 20000,
     },
   ],
   'workmanship': null,
@@ -46,6 +47,7 @@ void main() {
     final gateway = HttpDraftGateway(client: client);
     final result = await gateway.createText('Cabinet for Ada');
     expect(result.items.first.quantity, '2');
+    expect(result.items.first.lineTotal, 20000);
     expect(result.suggestions.single.message, 'Break down if possible');
     expect(result.ready, isTrue);
     gateway.dispose();

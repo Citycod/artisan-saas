@@ -56,6 +56,19 @@ def test_total_and_400k(client):
     assert result["ready"] is True
     assert result["questions"] == []
     assert result["workmanship"] == 400_000
+    assert result["items"][0]["line_total"] == 2_000_000
+
+
+def test_line_total_is_response_only_and_tracks_patch(client):
+    http, _ = client
+    created = post(http, text="two cabinets").json()
+    assert created["items"][0]["line_total"] == 2_000_000
+    patched = http.patch(f"/drafts/{created['id']}", json={"items": [
+        {"description": "Cabinet", "quantity": 2, "unit": "piece",
+         "unit_price": 1_100_000, "amount": None}
+    ], "stated_total": 2_700_000}).json()
+    assert patched["items"][0]["line_total"] == 2_200_000
+    assert patched["total"] == 2_700_000
 
 
 def test_mismatched_line_and_total(client):

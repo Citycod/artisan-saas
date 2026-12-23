@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../data/capture_device.dart';
 import '../data/draft_api.dart';
+import '../data/naira_input.dart';
 import '../l10n/app_copy.dart';
+import '../navigation/capture_route_observer.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
@@ -14,6 +17,41 @@ const _removeItem = _RemoveItem();
 class _RemoveItem {
   const _RemoveItem();
 }
+
+Future<int?> choosePriceLine(BuildContext context, List<DraftItem> items) =>
+    showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: AppColors.paper,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                'Choose line to fix',
+                style: AppTheme.text(
+                  22,
+                  color: AppColors.ink,
+                  weight: FontWeight.w800,
+                ),
+              ),
+            ),
+            for (final entry in items.asMap().entries)
+              ListTile(
+                title: Text(
+                  entry.value.description ?? 'Item ${entry.key + 1}',
+                  style: AppTheme.text(16, color: AppColors.ink),
+                ),
+                subtitle: Text(
+                  money(entry.value.lineTotal ?? entry.value.amount),
+                ),
+                onTap: () => Navigator.of(sheet).pop(entry.key),
+              ),
+          ],
+        ),
+      ),
+    );
 
 String money(int? value) => value == null
     ? '—'
@@ -33,10 +71,128 @@ class CheckScreen extends StatefulWidget {
   State<CheckScreen> createState() => _CheckScreenState();
 }
 
-class _CheckScreenState extends State<CheckScreen> {
+class _CheckScreenState extends State<CheckScreen>
+    with WidgetsBindingObserver, RouteAware {
   late DraftData _draft = widget.draft;
   bool _busy = false;
   String? _message;
+  bool _recording = false;
+  bool _appActive = true;
+  bool _routeVisible = true;
+  String? _voicePath;
+  ModalRoute<dynamic>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _route) {
+      captureRouteObserver.unsubscribe(this);
+      _route = route;
+      captureRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appActive = state == AppLifecycleState.resumed;
+    if (!_appActive && _recording) unawaited(_holdVoice());
+  }
+
+  @override
+  void didPushNext() {
+    _routeVisible = false;
+    if (_recording) unawaited(_holdVoice());
+  }
+
+  @override
+  void didPopNext() {
+    _routeVisible = true;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    captureRouteObserver.unsubscribe(this);
+    if (_recording) unawaited(widget.device.stopRecording());
+    super.dispose();
+  }
+
+  Future<void> _holdVoice() async {
+    if (!_recording) return;
+    _recording = false;
+    try {
+      final path = await widget.device.stopRecording();
+      if (mounted) {
+        setState(() {
+          _voicePath = path;
+          _message = 'Recording saved. Send it when ready.';
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Could not save recording.');
+    }
+  }
+
+  Future<void> _sendVoice(String path) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final next = await widget.gateway.answerFile(_draft.id, path);
+      try {
+        await File(path).delete();
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _draft = next;
+          _voicePath = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _message = AppCopy.uploadFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _changeByVoice() async {
+    if (_busy) return;
+    if (!_recording) {
+      setState(() => _busy = true);
+      try {
+        await widget.device.startRecording();
+        if (mounted) setState(() => _recording = true);
+        if (!_appActive || !_routeVisible) await _holdVoice();
+      } on CapturePermissionDenied {
+        if (mounted) {
+          setState(
+            () => _message =
+                'Microphone permission was refused. Tap a line to edit.',
+          );
+        }
+      } catch (_) {
+        if (mounted) setState(() => _message = 'Could not start recording.');
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    } else {
+      _recording = false;
+      final path = await widget.device.stopRecording();
+      if (path != null) {
+        _voicePath = path;
+        await _sendVoice(path);
+      }
+    }
+  }
 
   Future<void> _update(Map<String, dynamic> fields) async {
     if (_busy) return;
@@ -86,8 +242,12 @@ class _CheckScreenState extends State<CheckScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.paper,
-      builder: (_) =>
-          _EditSheet(title: title, value: value, keyboard: keyboard),
+      builder: (_) => _EditSheet(
+        title: title,
+        value: value,
+        keyboard: keyboard,
+        moneyField: keyboard == TextInputType.number,
+      ),
     );
     if (answer != null) await _update(await fields(answer));
   }
@@ -108,6 +268,11 @@ class _CheckScreenState extends State<CheckScreen> {
       items[index] = result as DraftItem;
     }
     await _update({'items': items.map((e) => e.toJson()).toList()});
+  }
+
+  Future<void> _fixPrice() async {
+    final index = await choosePriceLine(context, _draft.items);
+    if (index != null && mounted) await _editItem(index);
   }
 
   Future<void> _speak() async {
@@ -133,6 +298,7 @@ class _CheckScreenState extends State<CheckScreen> {
           _TopBar(
             title: AppCopy.checkTitle,
             onBack: () => Navigator.of(context).pop(),
+            designCheck: true,
           ),
           Expanded(
             child: ListView(
@@ -158,7 +324,13 @@ class _CheckScreenState extends State<CheckScreen> {
                       (entry) => _EditableRow(
                         label:
                             entry.value.description ?? 'Item ${entry.key + 1}',
-                        value: money(entry.value.amount),
+                        value: money(
+                          entry.value.lineTotal ?? entry.value.amount,
+                        ),
+                        subtitle: entry.value.quantity == null
+                            ? null
+                            : '${entry.value.quantity} ${entry.value.unit ?? ''}'
+                                  .trim(),
                         onTap: () => _editItem(entry.key),
                       ),
                     ),
@@ -169,9 +341,7 @@ class _CheckScreenState extends State<CheckScreen> {
                         'Workmanship',
                         _draft.workmanship?.toString() ?? '',
                         (v) async => {
-                          'workmanship': v.trim().isEmpty
-                              ? null
-                              : int.tryParse(v.replaceAll(',', '')),
+                          'workmanship': v.trim().isEmpty ? null : int.parse(v),
                         },
                         keyboard: TextInputType.number,
                       ),
@@ -183,15 +353,14 @@ class _CheckScreenState extends State<CheckScreen> {
                         'Transport',
                         _draft.transport?.toString() ?? '',
                         (v) async => {
-                          'transport': v.trim().isEmpty
-                              ? null
-                              : int.tryParse(v.replaceAll(',', '')),
+                          'transport': v.trim().isEmpty ? null : int.parse(v),
                         },
                         keyboard: TextInputType.number,
                       ),
                     ),
                     _EditableRow(
                       label: 'Materials and finish',
+                      stacked: true,
                       value: _draft.materialsAndFinish.join(', ').isEmpty
                           ? 'Add details'
                           : _draft.materialsAndFinish.join(', '),
@@ -208,47 +377,8 @@ class _CheckScreenState extends State<CheckScreen> {
                       ),
                     ),
                     _EditableRow(
-                      label: 'Stated total',
-                      value: money(_draft.statedTotal),
-                      onTap: () => _edit(
-                        'Stated total',
-                        _draft.statedTotal?.toString() ?? '',
-                        (v) async => {
-                          'stated_total': v.trim().isEmpty
-                              ? null
-                              : int.tryParse(v.replaceAll(',', '')),
-                        },
-                        keyboard: TextInputType.number,
-                      ),
-                    ),
-                    _EditableRow(
-                      label: 'Original words',
-                      value: _draft.transcript ?? 'Add words',
-                      onTap: () => _edit(
-                        'Original words',
-                        _draft.transcript ?? '',
-                        (v) async => {'transcript': v},
-                      ),
-                    ),
-                    _EditableRow(
-                      label: 'Unclear notes',
-                      value: _draft.unclear.join(', ').isEmpty
-                          ? 'None'
-                          : _draft.unclear.join(', '),
-                      onTap: () => _edit(
-                        'Unclear notes',
-                        _draft.unclear.join(', '),
-                        (v) async => {
-                          'unclear': v
-                              .split(',')
-                              .map((e) => e.trim())
-                              .where((e) => e.isNotEmpty)
-                              .toList(),
-                        },
-                      ),
-                    ),
-                    _EditableRow(
                       label: 'Add item',
+                      stacked: true,
                       value: 'Add another job line',
                       onTap: () async {
                         final result = await showModalBottomSheet<DraftItem>(
@@ -280,20 +410,32 @@ class _CheckScreenState extends State<CheckScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            AppCopy.total,
-                            style: AppTheme.text(
-                              16,
-                              weight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                AppCopy.total,
+                                style: AppTheme.text(
+                                  14,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                              Text(
+                                money(_draft.total),
+                                style: AppTheme.text(
+                                  30,
+                                  weight: FontWeight.w800,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        Text(
-                          money(_draft.total),
-                          style: AppTheme.text(
-                            26,
-                            weight: FontWeight.w800,
+                        IconButton(
+                          onPressed: _speak,
+                          tooltip: 'Hear total',
+                          icon: const Icon(
+                            Icons.volume_up_rounded,
                             color: AppColors.primary,
                           ),
                         ),
@@ -302,11 +444,6 @@ class _CheckScreenState extends State<CheckScreen> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                TextButton.icon(
-                  onPressed: _speak,
-                  icon: const Icon(Icons.volume_up_rounded),
-                  label: const Text('Hear total'),
-                ),
                 if (_draft.statedTotal != null &&
                     _draft.total != null &&
                     _draft.statedTotal != _draft.total) ...[
@@ -329,9 +466,7 @@ class _CheckScreenState extends State<CheckScreen> {
                     label: AppCopy.fixPrice,
                     height: 50,
                     style: AppButtonStyle.outline,
-                    onPressed: _busy || _draft.items.isEmpty
-                        ? null
-                        : () => _editItem(0),
+                    onPressed: _busy || _draft.items.isEmpty ? null : _fixPrice,
                   ),
                 ],
                 if (_draft.questions.isNotEmpty) ...[
@@ -372,11 +507,33 @@ class _CheckScreenState extends State<CheckScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
-            child: AppButton(
-              label: AppCopy.correct,
-              onPressed: _busy || !_draft.ready || _draft.questions.isNotEmpty
-                  ? null
-                  : _confirm,
+            child: Column(
+              children: [
+                AppButton(
+                  label: AppCopy.correct,
+                  onPressed:
+                      _busy || !_draft.ready || _draft.questions.isNotEmpty
+                      ? null
+                      : _confirm,
+                ),
+                const SizedBox(height: 8),
+                AppButton(
+                  label: _recording
+                      ? 'Stop and send change'
+                      : AppCopy.changeByVoice,
+                  style: AppButtonStyle.outline,
+                  height: 52,
+                  onPressed: _busy ? null : _changeByVoice,
+                ),
+                if (_voicePath != null) ...[
+                  const SizedBox(height: 8),
+                  AppButton(
+                    label: 'Retry voice change',
+                    height: 52,
+                    onPressed: _busy ? null : () => _sendVoice(_voicePath!),
+                  ),
+                ],
+              ],
             ),
           ),
         ],
@@ -399,15 +556,75 @@ class MissingScreen extends StatefulWidget {
   State<MissingScreen> createState() => _MissingScreenState();
 }
 
-class _MissingScreenState extends State<MissingScreen> {
+class _MissingScreenState extends State<MissingScreen>
+    with WidgetsBindingObserver, RouteAware {
   late DraftData _draft = widget.draft;
   final _answer = TextEditingController();
   bool _busy = false;
   bool _recording = false;
   String? _answerPath;
   String? _message;
+  bool _appActive = true;
+  bool _routeVisible = true;
+  ModalRoute<dynamic>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _route) {
+      captureRouteObserver.unsubscribe(this);
+      _route = route;
+      captureRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appActive = state == AppLifecycleState.resumed;
+    if (!_appActive && _recording) unawaited(_pauseRecording());
+  }
+
+  @override
+  void didPushNext() {
+    _routeVisible = false;
+    if (_recording) unawaited(_pauseRecording());
+  }
+
+  @override
+  void didPopNext() {
+    _routeVisible = true;
+  }
+
+  Future<void> _pauseRecording() async {
+    if (!_recording) return;
+    _recording = false;
+    try {
+      final path = await widget.device.stopRecording();
+      if (mounted) {
+        setState(() {
+          _answerPath = path;
+          _message = path == null
+              ? 'Could not save recording.'
+              : 'Recording saved. Retry voice answer.';
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Could not save recording.');
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    captureRouteObserver.unsubscribe(this);
+    if (_recording) unawaited(widget.device.stopRecording());
     _answer.dispose();
     super.dispose();
   }
@@ -456,9 +673,11 @@ class _MissingScreenState extends State<MissingScreen> {
   Future<void> _voice() async {
     if (_busy) return;
     if (!_recording) {
+      setState(() => _busy = true);
       try {
         await widget.device.startRecording();
         if (mounted) setState(() => _recording = true);
+        if (!_appActive || !_routeVisible) await _pauseRecording();
       } on CapturePermissionDenied {
         if (mounted) {
           setState(
@@ -468,6 +687,8 @@ class _MissingScreenState extends State<MissingScreen> {
         }
       } catch (_) {
         if (mounted) setState(() => _message = 'Could not start recording.');
+      } finally {
+        if (mounted) setState(() => _busy = false);
       }
     } else {
       setState(() => _recording = false);
@@ -476,6 +697,133 @@ class _MissingScreenState extends State<MissingScreen> {
       _answerPath = path;
       await _submit(() => _sendAnswerFile(path));
     }
+  }
+
+  Future<String?> _manualField() => showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: AppColors.paper,
+    builder: (sheet) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'Where does this belong?',
+              style: AppTheme.text(
+                22,
+                color: AppColors.ink,
+                weight: FontWeight.w800,
+              ),
+            ),
+          ),
+          for (final (field, label) in [
+            ('item', 'Job item'),
+            ('customer_name', 'Customer name'),
+            ('workmanship', 'Workmanship'),
+            ('transport', 'Transport'),
+            ('materials_and_finish', 'Materials and finish'),
+            ('ignore', 'I checked this note; ignore it'),
+          ])
+            ListTile(
+              title: Text(
+                label,
+                style: AppTheme.text(16, color: AppColors.ink),
+              ),
+              onTap: () => Navigator.of(sheet).pop(field),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _manual() async {
+    if (_busy || _draft.questions.isEmpty) return;
+    final question = _draft.questions.first;
+    var field = question.field;
+    final unclear = [..._draft.unclear];
+    final unclearIndex = field.startsWith('unclear.')
+        ? int.tryParse(field.split('.')[1])
+        : null;
+    if (unclearIndex != null) {
+      final selected = await _manualField();
+      if (selected == null || !mounted) return;
+      field = selected;
+      if (unclearIndex >= unclear.length) {
+        if (mounted) {
+          setState(() => _message = 'This note is no longer available.');
+        }
+        return;
+      }
+      unclear.removeAt(unclearIndex);
+    }
+    final patch = <String, dynamic>{};
+    if (unclearIndex != null) patch['unclear'] = unclear;
+    if (field == 'ignore') {
+      await _submit(() => widget.gateway.patch(_draft.id, patch));
+      return;
+    }
+    if (field == 'items' || field == 'item' || field.startsWith('items.')) {
+      final match = RegExp(r'^items\.(\d+)').firstMatch(field);
+      final index = match == null ? null : int.tryParse(match.group(1)!);
+      final existing = index != null && index < _draft.items.length
+          ? _draft.items[index]
+          : null;
+      final item = await showModalBottomSheet<DraftItem>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AppColors.paper,
+        builder: (_) => _ItemSheet(
+          canDelete: false,
+          item:
+              existing ??
+              const DraftItem(
+                description: null,
+                quantity: null,
+                unit: null,
+                unitPrice: null,
+                amount: null,
+              ),
+        ),
+      );
+      if (item == null || !mounted) return;
+      final items = [..._draft.items];
+      if (existing == null) {
+        items.add(item);
+      } else {
+        items[index!] = item;
+      }
+      patch['items'] = items.map((e) => e.toJson()).toList();
+    } else if (field == 'customer_name' ||
+        field == 'workmanship' ||
+        field == 'transport' ||
+        field == 'materials_and_finish') {
+      final numeric = field == 'workmanship' || field == 'transport';
+      final value = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AppColors.paper,
+        builder: (_) => _EditSheet(
+          title: field.replaceAll('_', ' '),
+          value: '',
+          keyboard: numeric ? TextInputType.number : TextInputType.text,
+          moneyField: numeric,
+          requiredText: true,
+        ),
+      );
+      if (value == null || !mounted) return;
+      if (field == 'materials_and_finish') {
+        patch[field] = [..._draft.materialsAndFinish, value];
+      } else {
+        patch[field] = numeric ? parseNaira(value) : value;
+      }
+    } else {
+      if (mounted) {
+        setState(() => _message = 'Type or talk the answer for this question.');
+      }
+      return;
+    }
+    await _submit(() => widget.gateway.patch(_draft.id, patch));
   }
 
   @override
@@ -515,7 +863,12 @@ class _MissingScreenState extends State<MissingScreen> {
                       onPressed: _busy || _draft.items.isEmpty
                           ? null
                           : () async {
-                              final item = _draft.items.first;
+                              final index = await choosePriceLine(
+                                context,
+                                _draft.items,
+                              );
+                              if (index == null || !context.mounted) return;
+                              final item = _draft.items[index];
                               final result =
                                   await showModalBottomSheet<DraftItem>(
                                     context: context,
@@ -527,7 +880,7 @@ class _MissingScreenState extends State<MissingScreen> {
                                     ),
                                   );
                               if (result == null) return;
-                              final items = [..._draft.items]..[0] = result;
+                              final items = [..._draft.items]..[index] = result;
                               await _submit(
                                 () => widget.gateway.patch(_draft.id, {
                                   'items': items
@@ -565,6 +918,13 @@ class _MissingScreenState extends State<MissingScreen> {
                               _answer.text.trim(),
                             ),
                           ),
+                  ),
+                  const SizedBox(height: 10),
+                  AppButton(
+                    label: 'Fill am myself',
+                    style: AppButtonStyle.outline,
+                    height: 52,
+                    onPressed: _busy ? null : _manual,
                   ),
                   const SizedBox(height: 10),
                   AppButton(
@@ -638,24 +998,53 @@ class SuccessScreen extends StatelessWidget {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.title, required this.onBack});
+  const _TopBar({
+    required this.title,
+    required this.onBack,
+    this.designCheck = false,
+  });
   final String title;
   final VoidCallback onBack;
+  final bool designCheck;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 8, 20, 8),
-    child: Row(
-      children: [
-        IconButton(
-          onPressed: onBack,
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.paper),
-        ),
-        Expanded(
-          child: Text(title, style: AppTheme.text(25, weight: FontWeight.w800)),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) => designCheck
+      ? Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton(
+                onPressed: onBack,
+                child: Text(
+                  AppCopy.back,
+                  style: AppTheme.text(14, weight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(title, style: AppTheme.text(29, weight: FontWeight.w800)),
+            ],
+          ),
+        )
+      : Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 20, 8),
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: onBack,
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: AppColors.paper,
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTheme.text(25, weight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+        );
 }
 
 class _LightCard extends StatelessWidget {
@@ -677,14 +1066,19 @@ class _EditableRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onTap,
+    this.subtitle,
+    this.stacked = false,
   });
   final String label;
   final String value;
   final VoidCallback onTap;
+  final String? subtitle;
+  final bool stacked;
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
-    child: Padding(
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 54),
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
@@ -692,24 +1086,34 @@ class _EditableRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: AppTheme.text(
-                    15,
-                    weight: FontWeight.w700,
-                    color: AppColors.ink,
+                Text(label, style: AppTheme.text(15, color: AppColors.ink)),
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    style: AppTheme.text(13, color: AppColors.muted),
                   ),
-                ),
-                Text(
-                  value,
-                  style: AppTheme.text(14, color: AppColors.muted),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                if (stacked)
+                  Text(
+                    value,
+                    style: AppTheme.text(14, color: AppColors.muted),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
               ],
             ),
           ),
-          const Icon(Icons.edit_outlined, color: AppColors.primary, size: 20),
+          if (!stacked)
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: AppTheme.text(
+                  16,
+                  weight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
         ],
       ),
     ),
@@ -755,10 +1159,14 @@ class _EditSheet extends StatefulWidget {
     required this.title,
     required this.value,
     required this.keyboard,
+    this.moneyField = false,
+    this.requiredText = false,
   });
   final String title;
   final String value;
   final TextInputType keyboard;
+  final bool moneyField;
+  final bool requiredText;
   @override
   State<_EditSheet> createState() => _EditSheetState();
 }
@@ -767,6 +1175,25 @@ class _EditSheetState extends State<_EditSheet> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.value,
   );
+  String? _error;
+
+  void _save() {
+    var value = _controller.text.trim();
+    if (widget.requiredText && value.isEmpty) {
+      setState(() => _error = 'Enter a value before saving');
+      return;
+    }
+    if (widget.moneyField) {
+      try {
+        value = parseNaira(value).toString();
+      } on FormatException catch (error) {
+        setState(() => _error = error.message);
+        return;
+      }
+    }
+    Navigator.of(context).pop(value);
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -801,11 +1228,18 @@ class _EditSheetState extends State<_EditSheet> {
           style: AppTheme.text(17, color: AppColors.ink),
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
+        if (_error != null)
+          Text(_error!, style: AppTheme.text(14, color: AppColors.danger)),
         const SizedBox(height: 18),
-        AppButton(
-          label: AppCopy.saveChange,
-          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-        ),
+        AppButton(label: AppCopy.saveChange, onPressed: _save),
+        if (widget.moneyField)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(''),
+            child: Text(
+              'Remove charge',
+              style: AppTheme.text(15, color: AppColors.danger),
+            ),
+          ),
       ],
     ),
   );
@@ -831,6 +1265,46 @@ class _ItemSheetState extends State<_ItemSheet> {
   late final _amount = TextEditingController(
     text: widget.item.amount?.toString(),
   );
+  bool _removePrice = false;
+  bool _removeAmount = false;
+  String? _error;
+
+  void _save() {
+    try {
+      final priceText = _price.text.trim();
+      final amountText = _amount.text.trim();
+      if (priceText.isEmpty && widget.item.unitPrice != null && !_removePrice) {
+        throw const FormatException(
+          'Enter the unit price or tap Remove unit price',
+        );
+      }
+      if (amountText.isEmpty && widget.item.amount != null && !_removeAmount) {
+        throw const FormatException('Enter the amount or tap Remove amount');
+      }
+      final price = _removePrice || priceText.isEmpty
+          ? null
+          : parseNaira(priceText);
+      final amount = _removeAmount || amountText.isEmpty
+          ? null
+          : parseNaira(amountText);
+      Navigator.of(context).pop(
+        DraftItem(
+          description: _description.text.trim().isEmpty
+              ? null
+              : _description.text.trim(),
+          quantity: _quantity.text.trim().isEmpty
+              ? null
+              : _quantity.text.trim(),
+          unit: _unit.text.trim().isEmpty ? null : _unit.text.trim(),
+          unitPrice: price,
+          amount: amount,
+        ),
+      );
+    } on FormatException catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
   @override
   void dispose() {
     for (final c in [_description, _quantity, _unit, _price, _amount]) {
@@ -870,6 +1344,11 @@ class _ItemSheetState extends State<_ItemSheet> {
           ]) ...[
             TextField(
               controller: controller,
+              onChanged: (_) {
+                if (controller == _price) _removePrice = false;
+                if (controller == _amount) _removeAmount = false;
+                if (_error != null) setState(() => _error = null);
+              },
               keyboardType: numeric ? TextInputType.number : TextInputType.text,
               style: AppTheme.text(16, color: AppColors.ink),
               decoration: InputDecoration(labelText: label),
@@ -877,26 +1356,31 @@ class _ItemSheetState extends State<_ItemSheet> {
             const SizedBox(height: 8),
           ],
           const SizedBox(height: 14),
-          AppButton(
-            label: AppCopy.saveChange,
-            onPressed: () => Navigator.of(context).pop(
-              DraftItem(
-                description: _description.text.trim().isEmpty
-                    ? null
-                    : _description.text.trim(),
-                quantity: _quantity.text.trim().isEmpty
-                    ? null
-                    : _quantity.text.trim(),
-                unit: _unit.text.trim().isEmpty ? null : _unit.text.trim(),
-                unitPrice: int.tryParse(_price.text.replaceAll(',', '')),
-                amount:
-                    _price.text != (widget.item.unitPrice?.toString() ?? '') &&
-                        _amount.text == (widget.item.amount?.toString() ?? '')
-                    ? null
-                    : int.tryParse(_amount.text.replaceAll(',', '')),
+          if (_error != null)
+            Text(_error!, style: AppTheme.text(14, color: AppColors.danger)),
+          AppButton(label: AppCopy.saveChange, onPressed: _save),
+          if (widget.item.unitPrice != null)
+            TextButton(
+              onPressed: () => setState(() {
+                _removePrice = true;
+                _price.clear();
+              }),
+              child: Text(
+                'Remove unit price',
+                style: AppTheme.text(14, color: AppColors.danger),
               ),
             ),
-          ),
+          if (widget.item.amount != null)
+            TextButton(
+              onPressed: () => setState(() {
+                _removeAmount = true;
+                _amount.clear();
+              }),
+              child: Text(
+                'Remove amount',
+                style: AppTheme.text(14, color: AppColors.danger),
+              ),
+            ),
           if (widget.canDelete) ...[
             const SizedBox(height: 8),
             TextButton(

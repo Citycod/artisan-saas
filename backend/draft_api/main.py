@@ -173,7 +173,12 @@ def confirm_quote(request: ConfirmRequest, session: Session = Depends(get_sessio
     if draft is None or draft.kind != "initial":
         raise HTTPException(status_code=404, detail="Draft not found")
     if draft.confirmed_at is not None:
-        raise HTTPException(status_code=409, detail="Draft is already confirmed")
+        if draft.quote_id is None:
+            raise HTTPException(status_code=409, detail="Confirmed quote link is unavailable")
+        existing = owned_quote(session, draft.quote_id, artisan_id)
+        if existing is None:
+            raise HTTPException(status_code=409, detail="Confirmed quote is unavailable")
+        return quote_view(session, existing)
     result = calculate(ExtractedDraft.model_validate(draft.payload))
     if not result.ready or result.total is None:
         raise HTTPException(status_code=409, detail="Answer draft questions first")
@@ -188,6 +193,7 @@ def confirm_quote(request: ConfirmRequest, session: Session = Depends(get_sessio
     session.add(version)
     session.flush()
     quote.current_version_id = version.id
+    draft.quote_id = quote.id
     draft.confirmed_at = now()
     session.commit()
     return quote_view(session, quote)

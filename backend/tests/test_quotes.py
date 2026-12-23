@@ -197,7 +197,10 @@ def test_confirm_blocked_then_corrected(setup):
     assert quote.json()["number"] == 1
     assert quote.json()["status"] == "ready"
     assert quote.json()["versions"][0]["total"] == 2_600_000
-    assert client.post("/quotes", json={"draft_id": draft["id"]}).status_code == 409
+    repeated = client.post("/quotes", json={"draft_id": draft["id"]})
+    assert repeated.status_code == 200
+    assert repeated.json()["id"] == quote.json()["id"]
+    assert repeated.json()["number"] == 1
     assert client.patch(f"/drafts/{draft['id']}", json={"transport": 2}).status_code == 409
 
 

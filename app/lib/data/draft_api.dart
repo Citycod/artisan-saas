@@ -26,12 +26,14 @@ class DraftItem {
     required this.unit,
     required this.unitPrice,
     required this.amount,
+    this.lineTotal,
   });
   final String? description;
   final String? quantity;
   final String? unit;
   final int? unitPrice;
   final int? amount;
+  final int? lineTotal;
 
   factory DraftItem.fromJson(Map<String, dynamic> json) => DraftItem(
     description: json['description'] as String?,
@@ -39,6 +41,7 @@ class DraftItem {
     unit: json['unit'] as String?,
     unitPrice: json['unit_price'] as int?,
     amount: json['amount'] as int?,
+    lineTotal: json['line_total'] as int?,
   );
 
   Map<String, dynamic> toJson() => {

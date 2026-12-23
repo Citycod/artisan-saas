@@ -12,7 +12,7 @@ professional quotation or invoice that the artisan shares from his own WhatsApp.
 
 ## MVP scope
 - Phone number and OTP sign-up
-- Three main buttons: Talk, Snap, My quotes
+- Home capture actions: Talk, Snap, Type and Screenshot; My quotes arrives in Step 5
 - Voice, text, photo and screenshot input
 - Sharing into the app from WhatsApp
 - Confirm and edit screen, total read back aloud
@@ -42,6 +42,13 @@ bot, admin dashboard. Do not add them, not even as stubs.
 6. OTP sign-up and per-artisan access control
 7. Deploy and tester build
 
+## Current Step 4 Home
+- Idle shows the Talk circle, Snap, Type and Screenshot. The quotes panel is an empty state until Step 5.
+- Listening records microphone audio; tapping Done stops it. Hiding the screen or backgrounding the app also stops recording.
+- Recorded offers Hear am, Send am and Talk again. A failed upload keeps the source for retry.
+- A ready draft shows a result receipt using backend totals, then Check. Missing information opens the one-question screen first.
+- The UI follows `docs/DESIGN.md` and `docs/design/screens/`. Step 5 quote display and sharing are not part of Step 4.
+
 ## How to work
 - Do only the current step. If something is unclear or out of scope, ask.
 - Explain any new dependency before adding it.
@@ -51,5 +58,6 @@ bot, admin dashboard. Do not add them, not even as stubs.
 
 ## Reference
 - `docs/PRD.md`: product requirements. If it conflicts with this file, ask.
+- `docs/DESIGN.md`: screen flow, visual rules and approved Step 4 references.
 - `docs/prompts/`: one prompt per step.
 - Update `docs/PROGRESS.md` at the end of every step.

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/capture_device.dart';
 import '../data/draft_api.dart';
 import '../l10n/app_copy.dart';
+import '../navigation/capture_route_observer.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
@@ -32,7 +33,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with WidgetsBindingObserver, RouteAware {
   late HomeVisualState _state = widget.initialState;
   late final DraftGateway _gateway = widget.gateway ?? HttpDraftGateway();
   late final CaptureDevice _device = widget.device ?? PhoneCaptureDevice();
@@ -40,8 +42,51 @@ class _HomeScreenState extends State<HomeScreen> {
   double _level = 0;
   String? _path;
   bool _busy = false;
+  bool _appActive = true;
+  bool _routeVisible = true;
+  ModalRoute<dynamic>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _route) {
+      captureRouteObserver.unsubscribe(this);
+      _route = route;
+      captureRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appActive = state == AppLifecycleState.resumed;
+    if (!_appActive && _state == HomeVisualState.listening) unawaited(_stop());
+  }
+
+  @override
+  void didPushNext() {
+    _routeVisible = false;
+    if (_state == HomeVisualState.listening) unawaited(_stop());
+  }
+
+  @override
+  void didPopNext() {
+    _routeVisible = true;
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    captureRouteObserver.unsubscribe(this);
+    if (_state == HomeVisualState.listening && !_busy) {
+      unawaited(_device.stopRecording());
+    }
     _levels?.cancel();
     if (widget.device == null) _device.dispose();
     if (widget.gateway == null && _gateway is HttpDraftGateway) {
@@ -62,12 +107,18 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _busy = true);
     try {
       if (_path != null) {
-        try {
-          await File(_path!).delete();
-        } catch (_) {}
+        final previous = _path!;
         _path = null;
+        unawaited(
+          File(previous).delete().then<void>((_) {}, onError: (Object _) {}),
+        );
       }
       await _device.startRecording();
+      if (!_appActive || !_routeVisible) {
+        _path = await _device.stopRecording();
+        if (mounted) setState(() => _state = HomeVisualState.recorded);
+        return;
+      }
       _levels = _device.microphoneLevel.listen((v) {
         if (mounted) setState(() => _level = v);
       });
@@ -114,7 +165,11 @@ class _HomeScreenState extends State<HomeScreen> {
         .push(
           MaterialPageRoute<void>(
             builder: (_) => UploadScreen(
-              job: UploadJob.file(path, deleteAfterSuccess: true),
+              job: UploadJob.file(
+                path,
+                deleteAfterSuccess: true,
+                source: UploadSource.voice,
+              ),
               gateway: _gateway,
               device: _device,
               onUploaded: () {
@@ -464,7 +519,10 @@ class HomeResultScreen extends StatelessWidget {
     final reduced = MediaQuery.of(context).disableAnimations;
     final rows = <ReceiptRow>[
       for (final item in draft.items)
-        ReceiptRow(item.description ?? 'Item', money(item.amount)),
+        ReceiptRow(
+          item.description ?? 'Item',
+          money(item.lineTotal ?? item.amount),
+        ),
       if (draft.workmanship != null)
         ReceiptRow('Workmanship', money(draft.workmanship)),
       if (draft.transport != null)
