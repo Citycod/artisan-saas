@@ -118,22 +118,6 @@ void main() {
     });
   }
 
-  testWidgets('Home preview moves through four states', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(theme: AppTheme.light, home: const HomeScreen()),
-    );
-    await tester.tap(find.text('Tap to talk'));
-    await tester.pump();
-    expect(find.text('I dey hear you…'), findsOneWidget);
-    await tester.tap(find.text('Done'));
-    await tester.pump();
-    expect(find.text('You wan send am?'), findsOneWidget);
-    await tester.tap(find.text('Send am'));
-    await tester.pump(const Duration(seconds: 2));
-    expect(find.text('E don ready. Check am.'), findsOneWidget);
-    expect(find.text('Example quote'), findsOneWidget);
-  });
-
   testWidgets('360×640 at 1.3× text has no overflow on every Part A screen', (
     tester,
   ) async {
@@ -230,9 +214,7 @@ void main() {
     );
     expect(sheet, findsOneWidget);
     expect(tester.getSize(sheet).width, 390);
-    expect(find.text('Mrs Adeyemi'), findsOneWidget);
-    expect(find.text('Mr Okafor · Wardrobe'), findsOneWidget);
-    expect(find.text('Sent'), findsOneWidget);
+    expect(find.text('Your quotes will appear here.'), findsOneWidget);
     await tester.tap(find.text('See all'));
     await tester.pump();
     expect(find.textContaining('coming'), findsOneWidget);
@@ -261,25 +243,6 @@ void main() {
         child: child!,
       ),
       home: StoryScreen(index: 1, onNext: () {}, onSkip: () {}),
-    );
-    await tester.pumpWidget(host(false));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.hasRunningAnimations, isTrue);
-    await tester.pumpWidget(host(true));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.hasRunningAnimations, isFalse);
-  });
-
-  testWidgets('recording preview bars move and obey reduced motion', (
-    tester,
-  ) async {
-    Widget host(bool reduced) => MaterialApp(
-      theme: AppTheme.light,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
-        child: child!,
-      ),
-      home: const HomeScreen(initialState: HomeVisualState.listening),
     );
     await tester.pumpWidget(host(false));
     await tester.pump(const Duration(milliseconds: 100));
@@ -347,24 +310,6 @@ void main() {
     expect(tester.hasRunningAnimations, isTrue);
   });
 
-  testWidgets('receipt print finishes immediately with reduced motion', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations: true),
-          child: child!,
-        ),
-        home: const HomeScreen(initialState: HomeVisualState.printed),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('₦5,000,000'), findsOneWidget);
-    expect(tester.hasRunningAnimations, isFalse);
-  });
-
   testWidgets('splash greeting pauses for reduced motion and app pause', (
     tester,
   ) async {
@@ -405,7 +350,7 @@ void main() {
     expect(greeting(), isNot(paused));
   });
 
-  testWidgets('listening preview has no language button or live words', (
+  testWidgets('listening has no language button, live words or preview label', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -417,9 +362,6 @@ void main() {
     expect(find.text('Pidgin'), findsNothing);
     expect(find.byType(TextField), findsNothing);
     expect(find.byType(EditableText), findsNothing);
-    expect(
-      find.text('Design preview · no recording or quote saved'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Design preview'), findsNothing);
   });
 }

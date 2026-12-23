@@ -1,0 +1,217 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+class UploadFailure implements Exception {
+  const UploadFailure();
+}
+
+class DraftQuestion {
+  const DraftQuestion({required this.field, required this.message});
+  final String field;
+  final String message;
+
+  factory DraftQuestion.fromJson(Map<String, dynamic> json) => DraftQuestion(
+    field: json['field'] as String,
+    message: json['message'] as String,
+  );
+}
+
+class DraftItem {
+  const DraftItem({
+    required this.description,
+    required this.quantity,
+    required this.unit,
+    required this.unitPrice,
+    required this.amount,
+  });
+  final String? description;
+  final String? quantity;
+  final String? unit;
+  final int? unitPrice;
+  final int? amount;
+
+  factory DraftItem.fromJson(Map<String, dynamic> json) => DraftItem(
+    description: json['description'] as String?,
+    quantity: json['quantity']?.toString(),
+    unit: json['unit'] as String?,
+    unitPrice: json['unit_price'] as int?,
+    amount: json['amount'] as int?,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'description': description,
+    'quantity': quantity,
+    'unit': unit,
+    'unit_price': unitPrice,
+    'amount': amount,
+  };
+}
+
+class DraftData {
+  const DraftData({
+    required this.id,
+    required this.customerName,
+    required this.items,
+    required this.workmanship,
+    required this.transport,
+    required this.statedTotal,
+    required this.total,
+    required this.materialsAndFinish,
+    required this.unclear,
+    required this.transcript,
+    required this.questions,
+    required this.suggestions,
+    required this.ready,
+  });
+
+  final String id;
+  final String? customerName;
+  final List<DraftItem> items;
+  final int? workmanship;
+  final int? transport;
+  final int? statedTotal;
+  final int? total;
+  final List<String> materialsAndFinish;
+  final List<String> unclear;
+  final String? transcript;
+  final List<DraftQuestion> questions;
+  final List<DraftQuestion> suggestions;
+  final bool ready;
+
+  factory DraftData.fromJson(Map<String, dynamic> json) => DraftData(
+    id: json['id'] as String,
+    customerName: json['customer_name'] as String?,
+    items: (json['items'] as List)
+        .map((e) => DraftItem.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    workmanship: json['workmanship'] as int?,
+    transport: json['transport'] as int?,
+    statedTotal: json['stated_total'] as int?,
+    total: json['total'] as int?,
+    materialsAndFinish: (json['materials_and_finish'] as List).cast<String>(),
+    unclear: (json['unclear'] as List).cast<String>(),
+    transcript: json['transcript'] as String?,
+    questions: (json['questions'] as List)
+        .map((e) => DraftQuestion.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    suggestions: (json['suggestions'] as List)
+        .map((e) => DraftQuestion.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    ready: json['ready'] as bool,
+  );
+}
+
+abstract class DraftGateway {
+  Future<DraftData> createText(String text);
+  Future<DraftData> createFile(String path);
+  Future<DraftData> patch(String id, Map<String, dynamic> fields);
+  Future<DraftData> answerText(String id, String text);
+  Future<DraftData> answerFile(String id, String path);
+  Future<int> confirm(String id);
+}
+
+class HttpDraftGateway implements DraftGateway {
+  HttpDraftGateway({Uri? baseUri, http.Client? client})
+    : _baseUri =
+          baseUri ??
+          Uri.parse(
+            const String.fromEnvironment(
+              'API_BASE_URL',
+              defaultValue: 'http://10.0.2.2:8000',
+            ),
+          ),
+      _client = client ?? http.Client() {
+    if (_baseUri.scheme != 'https' &&
+        !(kDebugMode && _baseUri.scheme == 'http')) {
+      throw StateError('Use HTTPS outside debug builds');
+    }
+  }
+
+  final Uri _baseUri;
+  final http.Client _client;
+  static const _timeout = Duration(seconds: 90);
+
+  Uri _uri(String path) => _baseUri.resolve(path);
+
+  Future<Map<String, dynamic>> _read(http.Response response) async {
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw const UploadFailure();
+    }
+    try {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw const UploadFailure();
+    }
+  }
+
+  Future<Map<String, dynamic>> _sendMultipart(
+    String path, {
+    String? text,
+    String? filePath,
+    String method = 'POST',
+  }) async {
+    try {
+      final request = http.MultipartRequest(method, _uri(path));
+      if (text != null) request.fields['text'] = text;
+      if (filePath != null) {
+        request.files.add(await http.MultipartFile.fromPath('file', filePath));
+      }
+      final streamed = await _client.send(request).timeout(_timeout);
+      return await _read(
+        await http.Response.fromStream(streamed).timeout(_timeout),
+      );
+    } on UploadFailure {
+      rethrow;
+    } catch (_) {
+      throw const UploadFailure();
+    }
+  }
+
+  Future<Map<String, dynamic>> _sendJson(
+    String method,
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    try {
+      final request = http.Request(method, _uri(path))
+        ..headers['content-type'] = 'application/json'
+        ..body = jsonEncode(body);
+      final streamed = await _client.send(request).timeout(_timeout);
+      return await _read(
+        await http.Response.fromStream(streamed).timeout(_timeout),
+      );
+    } on UploadFailure {
+      rethrow;
+    } catch (_) {
+      throw const UploadFailure();
+    }
+  }
+
+  @override
+  Future<DraftData> createText(String text) async =>
+      DraftData.fromJson(await _sendMultipart('/drafts', text: text));
+  @override
+  Future<DraftData> createFile(String path) async =>
+      DraftData.fromJson(await _sendMultipart('/drafts', filePath: path));
+  @override
+  Future<DraftData> patch(String id, Map<String, dynamic> fields) async =>
+      DraftData.fromJson(await _sendJson('PATCH', '/drafts/$id', fields));
+  @override
+  Future<DraftData> answerText(String id, String text) async =>
+      DraftData.fromJson(
+        await _sendMultipart('/drafts/$id', text: text, method: 'PATCH'),
+      );
+  @override
+  Future<DraftData> answerFile(String id, String path) async =>
+      DraftData.fromJson(
+        await _sendMultipart('/drafts/$id', filePath: path, method: 'PATCH'),
+      );
+  @override
+  Future<int> confirm(String id) async =>
+      (await _sendJson('POST', '/quotes', {'draft_id': id}))['number'] as int;
+
+  void dispose() => _client.close();
+}

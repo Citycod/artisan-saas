@@ -1,6 +1,6 @@
 # Step 4 Part A: emulator comparison
 
-Latest Part A captures: Android Emulator `Medium_Phone_API_37.0` (1080×2400). Story screens use bundled, attributed photos from `assets/photos/`. The Home capture flow is a design preview; no recording or quote is saved.
+Latest Part A captures: Android Emulator `Medium_Phone_API_37.0` (1080×2400). Story screens use bundled, attributed photos from `assets/photos/`. Part B replaces the Home preview with real capture and draft flow.
 
 | Design reference | Emulator capture |
 | --- | --- |
@@ -12,3 +12,24 @@ Latest Part A captures: Android Emulator `Medium_Phone_API_37.0` (1080×2400). S
 | [Home listening](../../docs/design/screens/08-home-listening.png) | [Home listening](parta-home-listening-new.png) |
 | [Home recorded](../../docs/design/screens/08-home-recorded.png) | [Home recorded](parta-home-recorded-new.png) |
 | [Home printed](../../docs/design/screens/08-home-printed.png) | [Home printed](08-home-printed.png) |
+
+## Part B captures
+
+These 390×844 captures come from Flutter widget tests with test fixtures. The app has no sample quote or preview labels in its capture flow. The fixture and capture method are in `test/part_b_widget_test.dart`.
+
+| Screen | Capture |
+| --- | --- |
+| Home idle | [Home](partb-home.png) |
+| Home listening | [Listening](partb-home-listening.png) |
+| Home recorded | [Recorded](partb-home-recorded.png) |
+| Home result | [Result](partb-home-result.png) |
+| Type | [Type](partb-type.png) |
+| Snap | [Snap](partb-snap.png) |
+| Working | [Working](partb-working.png) |
+| Upload failed | [Upload failed](partb-upload-failed.png) |
+| Missing information | [Missing](partb-missing.png) |
+| Total mismatch | [Mismatch](partb-missing-mismatch.png) |
+| Check | [Check](partb-check.png) |
+| Check suggestions | [Suggestions](partb-check-suggestions.png) |
+| Fix a line | [Fix a line](partb-fix-line.png) |
+| Success | [Success](partb-success.png) |
