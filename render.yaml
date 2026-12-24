@@ -1,0 +1,79 @@
+services:
+  - type: web
+    name: artisan-quote-api
+    runtime: python
+    rootDir: backend
+    region: ohio
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    preDeployCommand: alembic upgrade head
+    startCommand: uvicorn draft_api.main:app --host 0.0.0.0 --port $PORT --no-access-log
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: DATABASE_URL
+        sync: false
+      - key: MIGRATION_DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+      - key: APP_ENV
+        value: production
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_APP_PASSWORD
+        sync: false
+      - key: PHONE_OTP_ENABLED
+        value: 'false'
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: BULKSMS_NIGERIA_API_TOKEN
+        sync: false
+      - key: BULKSMS_NIGERIA_SENDER_ID
+        sync: false
+      - key: SMS_DAILY_CAP_KOBO
+        sync: false
+      - key: SMS_MAX_COST_KOBO
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        value: us-east-2
+      - key: AWS_S3_BUCKET
+        value: artisan-private-media
+      - key: MAX_AI_CALLS_PER_DAY
+        value: 40
+      - key: MAX_UPLOAD_BYTES_PER_DAY
+        value: 157286400
+
+  - type: cron
+    name: artisan-media-purge
+    runtime: python
+    rootDir: backend
+    region: ohio
+    plan: 0.5c-512mb
+    schedule: "0 3 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m draft_api.purge_media
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: DATABASE_URL
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        value: us-east-2
+      - key: AWS_S3_BUCKET
+        value: artisan-private-media

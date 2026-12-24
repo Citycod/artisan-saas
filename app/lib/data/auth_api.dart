@@ -106,6 +106,7 @@ abstract class AuthGateway {
   Future<Map<String, dynamic>> profile();
   Future<void> saveProfile(String name, String trade);
   Future<void> uploadLogo(String path);
+  Future<void> savePrivacy({required bool keepMedia});
   Future<void> logout();
   Future<void> saveBank(
     String name,
@@ -284,6 +285,12 @@ class HttpAuthGateway implements AuthGateway {
     } catch (_) {
       throw const AuthFailure('Could not upload logo. Try again.');
     }
+  }
+
+  @override
+  Future<void> savePrivacy({required bool keepMedia}) async {
+    await _request('PUT', '/profile/privacy',
+        {'agreed': true, 'keep_media': keepMedia});
   }
 
   @override

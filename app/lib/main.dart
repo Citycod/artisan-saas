@@ -157,12 +157,14 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
           _sessionProfile.profile = profile;
           _sessionProfile.signedInNow();
           if (!mounted) return;
-          if (profile['business_name'] != null && profile['trade'] != null) {
+          if (profile['business_name'] != null && profile['trade'] != null &&
+              profile['consented'] == true) {
             setState(() => _stage = _RouteStage.home);
             _deliverShared();
             return;
           }
-          _authStep = AuthStep.business;
+          _authStep = profile['business_name'] != null && profile['trade'] != null
+              ? AuthStep.privacy : AuthStep.business;
         } catch (_) {
           await AuthSessionStore.instance.clear();
         }

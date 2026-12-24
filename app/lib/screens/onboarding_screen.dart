@@ -299,9 +299,9 @@ class _StoryIllustration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final photo = [
-      'assets/photos/carpenter.jpg',
-      'assets/photos/tailor.jpg',
-      'assets/photos/welder.jpg',
+      'assets/photos/carpenter-generated.png',
+      'assets/photos/tailor-generated.png',
+      'assets/photos/welder-generated.png',
     ][index];
     return SizedBox(
       height: height,

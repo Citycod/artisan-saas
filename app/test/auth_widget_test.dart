@@ -31,6 +31,8 @@ class FakeAuth extends AuthGateway {
   @override
   Future<void> uploadLogo(String path) async {}
   @override
+  Future<void> savePrivacy({required bool keepMedia}) async {}
+  @override
   Future<void> logout() async {}
   @override
   Future<void> requestEmailCode(String email) async => this.email = email;
@@ -102,6 +104,13 @@ void main() {
     await tester.pump();
     expect(gateway.name, 'Musa Wood Works');
     expect(gateway.trade, 'Carpenter');
+    expect(find.text('Your information'), findsOneWidget);
+    await tester.tap(find.text('Agree and continue'));
+    await tester.pump();
+    expect(completed, isFalse);
+    await tester.tap(find.text('I agree to this use of my inputs and customer details.'));
+    await tester.tap(find.text('Agree and continue'));
+    await tester.pump();
     expect(completed, isTrue);
   });
 
@@ -160,6 +169,13 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code'), '654321');
     await tester.tap(find.text('Verify'));
     await tester.pump();
+    expect(find.text('Your information'), findsOneWidget);
+    tester.testTextInput.hide();
+    await tester.ensureVisible(find.byType(CheckboxListTile));
+    await tester.pump();
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.text('Agree and continue'));
+    await tester.pump();
     expect(completed, isTrue);
   });
 
@@ -185,6 +201,13 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'Musa Wood Works');
     await tester.tap(find.text('Carpenter'));
     await tester.tap(find.text('Finish'));
+    await tester.pump();
+    expect(find.text('Your information'), findsOneWidget);
+    tester.testTextInput.hide();
+    await tester.ensureVisible(find.byType(CheckboxListTile));
+    await tester.pump();
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.text('Agree and continue'));
     await tester.pump();
     expect(completed, isTrue);
   });

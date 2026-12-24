@@ -9,7 +9,7 @@ import '../data/auth_api.dart';
 import '../data/session_profile_model.dart';
 import '../theme/app_colors.dart';
 
-enum AuthStep { phone, code, business }
+enum AuthStep { phone, code, business, privacy }
 
 class AuthScreens extends StatefulWidget {
   const AuthScreens({
@@ -40,6 +40,8 @@ class _AuthScreensState extends State<AuthScreens> {
   bool _phoneAvailable = false;
   bool _emailAvailable = true;
   String? _verifiedEmail;
+  bool _agreed = false;
+  bool _keepMedia = false;
   String? _error;
   bool _busy = false;
   int _resendSeconds = 0;
@@ -144,7 +146,13 @@ class _AuthScreensState extends State<AuthScreens> {
     widget.sessionProfile?.signedInNow();
     if (!mounted) return;
     if (profileComplete) {
-      widget.onComplete();
+      final profile = await widget.gateway.profile();
+      if (!mounted) return;
+      if (profile['consented'] == true) {
+        widget.onComplete();
+      } else {
+        setState(() => _step = AuthStep.privacy);
+      }
     } else {
       setState(() => _step = AuthStep.business);
     }
@@ -163,6 +171,15 @@ class _AuthScreensState extends State<AuthScreens> {
       await showEmailVerification(context, widget.gateway, _email.text.trim());
     }
     await widget.sessionProfile?.loadProfile();
+    if (mounted) setState(() => _step = AuthStep.privacy);
+  });
+
+  Future<void> _savePrivacy() => _perform(() async {
+    if (!_agreed) {
+      setState(() => _error = 'Please agree before continuing.');
+      return;
+    }
+    await widget.gateway.savePrivacy(keepMedia: _keepMedia);
     if (mounted) widget.onComplete();
   });
 
@@ -188,12 +205,14 @@ class _AuthScreensState extends State<AuthScreens> {
                             : () {
                                 setState(() {
                                   _error = null;
-                                  _step =
-                                      _step == AuthStep.business &&
-                                          widget.initialStep !=
-                                              AuthStep.business
-                                      ? AuthStep.code
-                                      : AuthStep.phone;
+                                  _step = switch (_step) {
+                                    AuthStep.privacy => AuthStep.business,
+                                    AuthStep.business
+                                        when widget.initialStep !=
+                                            AuthStep.business =>
+                                      AuthStep.code,
+                                    _ => AuthStep.phone,
+                                  };
                                 });
                               },
                         child: const Text(
@@ -210,6 +229,7 @@ class _AuthScreensState extends State<AuthScreens> {
                                 : 'Enter your phone\nnumber',
                           AuthStep.code => 'Enter the code',
                           AuthStep.business => 'Your business',
+                          AuthStep.privacy => 'Your information',
                         },
                         style: const TextStyle(
                           color: AppColors.paper,
@@ -228,6 +248,8 @@ class _AuthScreensState extends State<AuthScreens> {
                                 : 'We send am to +$_fullPhone',
                           AuthStep.business =>
                             'This one go show for your quote.',
+                          AuthStep.privacy =>
+                            'Choose how we use and keep your inputs.',
                         },
                         style: const TextStyle(
                           color: AppColors.mutedOnDeep,
@@ -255,6 +277,7 @@ class _AuthScreensState extends State<AuthScreens> {
                       ],
                       if (_step == AuthStep.code) _codeFields(),
                       if (_step == AuthStep.business) _businessFields(),
+                      if (_step == AuthStep.privacy) _privacyFields(),
                       if (_error != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 16),
@@ -278,6 +301,7 @@ class _AuthScreensState extends State<AuthScreens> {
                           AuthStep.phone => _sendCode,
                           AuthStep.code => _verify,
                           AuthStep.business => _saveBusiness,
+                          AuthStep.privacy => _savePrivacy,
                         },
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.bright,
@@ -291,6 +315,7 @@ class _AuthScreensState extends State<AuthScreens> {
                             AuthStep.phone => 'Send code',
                             AuthStep.code => 'Continue',
                             AuthStep.business => 'Finish',
+                            AuthStep.privacy => 'Agree and continue',
                           },
                           style: const TextStyle(
                             fontSize: 18,
@@ -559,6 +584,64 @@ class _AuthScreensState extends State<AuthScreens> {
       ),
     ],
   );
+
+  Widget _privacyFields() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Your voice notes, photos, typed words and customer details are sent to our server and Google Gemini to prepare a quote. We save the confirmed quote for you. Only you can open your saved inputs in this app.',
+        style: TextStyle(color: AppColors.paper, fontSize: 16, height: 1.5),
+      ),
+      const SizedBox(height: 22),
+      const Text(
+        'Keep uploaded voice notes and images',
+        style: TextStyle(color: AppColors.paper, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 10),
+      Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        children: [
+          ChoiceChip(
+            label: const Text('Delete after 30 days'),
+            selected: !_keepMedia,
+            onSelected: (_) => setState(() => _keepMedia = false),
+            selectedColor: AppColors.bright,
+            backgroundColor: AppColors.surface,
+          ),
+          ChoiceChip(
+            label: const Text('Keep until I delete'),
+            selected: _keepMedia,
+            onSelected: (_) => setState(() => _keepMedia = true),
+            selectedColor: AppColors.bright,
+            backgroundColor: AppColors.surface,
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'You can change this choice later in Your business and delete individual uploads from a quote.',
+        style: TextStyle(color: AppColors.mutedOnDeep),
+      ),
+      const SizedBox(height: 20),
+      CheckboxListTile(
+        value: _agreed,
+        onChanged: (value) => setState(() => _agreed = value ?? false),
+        activeColor: AppColors.bright,
+        checkColor: AppColors.deep,
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: EdgeInsets.zero,
+        title: const Text(
+          'I agree to this use of my inputs and customer details.',
+          style: TextStyle(color: AppColors.paper),
+        ),
+      ),
+      const Text(
+        'Questions or deletion requests: uplix28@gmail.com',
+        style: TextStyle(color: AppColors.mutedOnDeep),
+      ),
+    ],
+  );
 }
 
 class ProfileScreen extends StatefulWidget {
@@ -580,6 +663,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _loading = true;
   bool _busy = false;
   bool _hasLogo = false;
+  bool _keepMedia = false;
   String? _error;
 
   @override
@@ -601,6 +685,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _emailVerified = profile['email_verified'] as bool? ?? false;
       setState(() {
         _hasLogo = profile['has_logo'] as bool? ?? false;
+        _keepMedia = profile['keep_media'] as bool? ?? false;
         _loading = false;
       });
     } catch (_) {
@@ -627,6 +712,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _accountName.text.trim(),
         _accountNumber.text.trim(),
       );
+      if (!mounted) return;
+      await widget.gateway.savePrivacy(keepMedia: _keepMedia);
       if (!mounted) return;
       await context.read<SessionProfileModel>().loadProfile();
       if (mounted) Navigator.pop(context);
@@ -819,6 +906,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     },
                               child: const Text('Log out'),
                             ),
+                          const SizedBox(height: 20),
+                          const Text(
+                            'Uploaded voice notes and images',
+                            style: TextStyle(
+                              color: AppColors.paper,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ChoiceChip(
+                                label: const Text('Delete after 30 days'),
+                                selected: !_keepMedia,
+                                onSelected: (_) =>
+                                    setState(() => _keepMedia = false),
+                                selectedColor: AppColors.bright,
+                                backgroundColor: AppColors.surface,
+                              ),
+                              ChoiceChip(
+                                label: const Text('Keep until I delete'),
+                                selected: _keepMedia,
+                                onSelected: (_) =>
+                                    setState(() => _keepMedia = true),
+                                selectedColor: AppColors.bright,
+                                backgroundColor: AppColors.surface,
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),

@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from .db import get_session
 from .email_templates import verification_email
-from .tables import Artisan, AuthSession, EmailChallenge, EmailLoginChallenge, OtpChallenge, SmsSpend, now
+from .tables import Artisan, AuthSession, Draft, EmailChallenge, EmailLoginChallenge, OtpChallenge, SmsSpend, SourceFile, now
 
 
 router = APIRouter()
@@ -243,6 +243,12 @@ def _tokens_response(access: str, refresh: str, profile_complete: bool) -> dict:
             "profile_complete": profile_complete}
 
 
+class PrivacyChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agreed: bool
+    keep_media: bool = False
+
+
 def session_for(request: Request, session: Session) -> AuthSession:
     header = request.headers.get("authorization", "")
     if not header.startswith("Bearer ") or len(header) < 15:
@@ -417,7 +423,9 @@ def profile(artisan_id: str = Depends(get_current_artisan_id),
             "has_logo": bool(artisan.logo_bytes or artisan.logo_url),
             "email": artisan.email, "email_verified": artisan.email_verified_at is not None,
             "bank_name": artisan.bank_name, "account_name": artisan.account_name,
-            "account_number": artisan.account_number}
+            "account_number": artisan.account_number,
+            "consented": artisan.media_consent_at is not None,
+            "keep_media": artisan.media_retention_days is None}
 
 
 @router.patch("/profile")
@@ -489,6 +497,25 @@ def verify_email_code(body: EmailVerifyRequest,
         session.rollback()
         raise HTTPException(status_code=409, detail="Email already in use") from None
     return {"email": email, "email_verified": True}
+
+
+@router.put("/profile/privacy")
+def save_privacy(body: PrivacyChoice, artisan_id: str = Depends(get_current_artisan_id),
+                 session: Session = Depends(get_session)) -> dict:
+    if not body.agreed:
+        raise HTTPException(status_code=400, detail="Agreement is required to process quote inputs")
+    artisan = session.get(Artisan, artisan_id)
+    artisan.media_consent_at = artisan.media_consent_at or now()
+    artisan.media_retention_days = None if body.keep_media else 30
+    # A switch from indefinite retention gives existing files a full 30 days.
+    rows = session.scalars(select(SourceFile).join(Draft, SourceFile.draft_id == Draft.id).where(
+        Draft.artisan_id == artisan_id
+    )).all()
+    deadline = None if body.keep_media else now() + timedelta(days=30)
+    for row in rows:
+        row.delete_after = deadline
+    session.commit()
+    return profile(artisan_id, session)
 
 
 @router.post("/profile/logo")

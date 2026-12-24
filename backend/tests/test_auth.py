@@ -109,6 +109,12 @@ def test_cross_artisan_quotes_are_private(auth_client):
                         json={"business_name": "A", "trade": "Carpenter"}).status_code == 200
     assert client.patch("/profile", headers=headers_b,
                         json={"business_name": "B", "trade": "Tailor"}).status_code == 200
+    assert client.put("/profile/privacy", headers=headers_a,
+                      json={"agreed": True, "keep_media": False}).status_code == 200
+    assert client.put("/profile/privacy", headers=headers_a,
+                      json={"agreed": True, "keep_media": False}).status_code == 200
+    assert client.put("/profile/privacy", headers=headers_b,
+                      json={"agreed": True, "keep_media": True}).status_code == 200
     assert client.get("/profile", headers=headers_a).json()["business_name"] == "A"
     assert client.get("/profile", headers=headers_b).json()["business_name"] == "B"
     class Extractor:

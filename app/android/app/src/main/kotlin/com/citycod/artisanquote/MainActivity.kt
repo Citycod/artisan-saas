@@ -1,4 +1,4 @@
-package com.example.artisan_quote
+package com.citycod.artisanquote
 
 import android.content.Intent
 import android.database.Cursor

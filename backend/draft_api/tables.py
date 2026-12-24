@@ -29,6 +29,8 @@ class Artisan(Base):
     bank_name: Mapped[str | None] = mapped_column(String(100))
     account_name: Mapped[str | None] = mapped_column(String(200))
     account_number: Mapped[str | None] = mapped_column(String(20))
+    media_retention_days: Mapped[int | None] = mapped_column(Integer, default=30)
+    media_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_quote_number: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
@@ -151,6 +153,18 @@ class SourceFile(Base):
     type: Mapped[str] = mapped_column(String(100), nullable=False)
     file_url: Mapped[str | None] = mapped_column(String(500))
     transcript: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
+    delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UsageEvent(Base):
+    __tablename__ = "usage_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    artisan_id: Mapped[str] = mapped_column(ForeignKey("artisans.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
 
 
 class Invoice(Base):

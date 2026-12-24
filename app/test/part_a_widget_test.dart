@@ -8,7 +8,7 @@ import 'package:artisan_quote/widgets/app_button.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-class _EmptyQuotes implements QuoteGateway {
+class _EmptyQuotes extends QuoteGateway {
   @override
   Future<List<QuoteData>> list() async => [];
   @override

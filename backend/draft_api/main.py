@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pydantic import ValidationError
 from pydantic import BaseModel, ConfigDict, StrictInt
 from typing import Literal
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text as sql_text
 from sqlalchemy.orm import Session
 
 from .calculator import calculate
@@ -13,9 +13,11 @@ from .extractor import Extractor, GeminiExtractor, ProviderFailure, RevisionExtr
 from .media import MAX_FILE_BYTES, MAX_TEXT_CHARS, UnsupportedMedia, detect_media
 from .models import DraftResponse, ExtractedDraft, LineItem
 from .pdf import load_logo, make_pdf
+from .private_media import (MediaStore, get_media_store, get_optional_media_store,
+                            owned_source, record_ai_usage, retain_source, source_is_active, source_view)
 from .revision import apply_revision, diff_drafts, revision_context
 from .storage import ensure_artisan, get_current_artisan_id, next_quote_number, owned_quote, response_for, save_draft
-from .tables import Artisan, Customer, Draft, Invoice, Quote, QuoteVersion, WrongQuoteReport, now
+from .tables import Artisan, Customer, Draft, Invoice, Quote, QuoteVersion, SourceFile, WrongQuoteReport, now
 
 
 @asynccontextmanager
@@ -26,6 +28,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Artisan draft API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
+
+
+@app.get("/health")
+def health(session: Session = Depends(get_session)) -> dict:
+    session.execute(sql_text("SELECT 1"))
+    return {"ok": True}
 
 
 class DraftPatch(BaseModel):
@@ -96,8 +104,14 @@ async def create_draft(
     extractor: Extractor | None = Depends(get_extractor),
     session: Session = Depends(get_session),
     artisan_id: str = Depends(get_current_artisan_id),
+    media_store: MediaStore | None = Depends(get_optional_media_store),
 ) -> dict:
     text, data, mime_type = await parse_input(text, file)
+    ensure_artisan(session, artisan_id)
+    artisan = session.get(Artisan, artisan_id)
+    if data is not None and (artisan.phone or artisan.email) and media_store is None:
+        raise HTTPException(status_code=503, detail="Private media storage is unavailable")
+    record_ai_usage(session, artisan, len(data) if data else 0)
     if extractor is None:
         raise HTTPException(status_code=502, detail="Extraction is unavailable")
     try:
@@ -106,8 +120,8 @@ async def create_draft(
         )
     except (ProviderFailure, ValidationError):
         raise HTTPException(status_code=502, detail="Extraction failed") from None
-    ensure_artisan(session, artisan_id)
     row, _ = save_draft(session, artisan_id, extracted)
+    retain_source(session, artisan, row, data, mime_type, media_store)
     session.commit()
     return response_for(row)
 
@@ -115,7 +129,8 @@ async def create_draft(
 @app.patch("/drafts/{draft_id}")
 async def patch_draft(draft_id: str, request: Request, session: Session = Depends(get_session),
                       artisan_id: str = Depends(get_current_artisan_id),
-                      extractor: RevisionExtractor | None = Depends(get_revision_extractor)) -> dict:
+                      extractor: RevisionExtractor | None = Depends(get_revision_extractor),
+                      media_store: MediaStore | None = Depends(get_optional_media_store)) -> dict:
     row = session.scalar(select(Draft).where(Draft.id == draft_id, Draft.artisan_id == artisan_id).with_for_update())
     if row is None:
         raise HTTPException(status_code=404, detail="Draft not found")
@@ -144,6 +159,10 @@ async def patch_draft(draft_id: str, request: Request, session: Session = Depend
         if file is not None and not hasattr(file, "read"):
             raise HTTPException(status_code=400, detail="Send text or one file")
         text, data, mime_type = await parse_input(text, file)
+        artisan = session.get(Artisan, artisan_id)
+        if data is not None and (artisan.phone or artisan.email) and media_store is None:
+            raise HTTPException(status_code=503, detail="Private media storage is unavailable")
+        record_ai_usage(session, artisan, len(data) if data else 0)
         if extractor is None:
             raise HTTPException(status_code=502, detail="Extraction is unavailable")
         try:
@@ -167,6 +186,8 @@ async def patch_draft(draft_id: str, request: Request, session: Session = Depend
     row.total = result.total
     row.questions = [q.model_dump() for q in result.questions]
     row.changes = changes
+    if content_type != "application/json":
+        retain_source(session, artisan, row, data, mime_type, media_store)
     session.commit()
     return response_for(row)
 
@@ -351,11 +372,16 @@ async def create_revision(quote_id: str, text: str | None = Form(default=None),
                           file: UploadFile | None = File(default=None),
                           extractor: RevisionExtractor | None = Depends(get_revision_extractor),
                           session: Session = Depends(get_session),
-                          artisan_id: str = Depends(get_current_artisan_id)) -> dict:
+                          artisan_id: str = Depends(get_current_artisan_id),
+                          media_store: MediaStore | None = Depends(get_optional_media_store)) -> dict:
     quote = owned_quote(session, quote_id, artisan_id)
     if quote is None:
         raise HTTPException(status_code=404, detail="Quote not found")
     text, data, mime_type = await parse_input(text, file)
+    artisan = session.get(Artisan, artisan_id)
+    if data is not None and (artisan.phone or artisan.email) and media_store is None:
+        raise HTTPException(status_code=503, detail="Private media storage is unavailable")
+    record_ai_usage(session, artisan, len(data) if data else 0)
     if extractor is None:
         raise HTTPException(status_code=502, detail="Extraction is unavailable")
     try:
@@ -370,8 +396,44 @@ async def create_revision(quote_id: str, text: str | None = Form(default=None),
     changes = diff_drafts(base_draft, revised)
     row, _ = save_draft(session, artisan_id, revised, kind="revision", quote_id=quote.id,
                         base_version_id=base.id, changes=changes)
+    retain_source(session, artisan, row, data, mime_type, media_store)
     session.commit()
     return response_for(row)
+
+
+@app.get("/quotes/{quote_id}/sources")
+def quote_sources(quote_id: str, session: Session = Depends(get_session),
+                  artisan_id: str = Depends(get_current_artisan_id),
+                  media_store: MediaStore = Depends(get_media_store)) -> list[dict]:
+    quote = owned_quote(session, quote_id, artisan_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="Quote not found")
+    rows = session.scalars(select(SourceFile).join(Draft, SourceFile.draft_id == Draft.id).where(
+        Draft.quote_id == quote_id
+    ).order_by(SourceFile.created_at.desc())).all()
+    return [source_view(row, media_store) for row in rows if source_is_active(row)]
+
+
+@app.get("/sources/{source_id}")
+def get_source(source_id: str, session: Session = Depends(get_session),
+               artisan_id: str = Depends(get_current_artisan_id),
+               media_store: MediaStore = Depends(get_media_store)) -> dict:
+    row = owned_source(session, source_id, artisan_id)
+    if row is None or not source_is_active(row):
+        raise HTTPException(status_code=404, detail="Source not found")
+    return source_view(row, media_store)
+
+
+@app.delete("/sources/{source_id}", status_code=204)
+def delete_source(source_id: str, session: Session = Depends(get_session),
+                  artisan_id: str = Depends(get_current_artisan_id),
+                  media_store: MediaStore = Depends(get_media_store)) -> None:
+    row = owned_source(session, source_id, artisan_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Source not found")
+    media_store.delete(row.file_url)
+    session.delete(row)
+    session.commit()
 
 
 @app.post("/quotes/{quote_id}/revisions/{draft_id}/confirm")

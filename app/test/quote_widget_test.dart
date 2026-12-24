@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'part_b_widget_test.dart' show FakeDevice;
 import 'quote_api_test.dart' show quoteJson;
 
-class FakeQuotes implements QuoteGateway {
+class FakeQuotes extends QuoteGateway {
   QuoteData quote = QuoteData.fromJson(quoteJson());
   bool failList = false;
   bool emptyList = false;

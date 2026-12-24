@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/capture_device.dart';
@@ -464,6 +467,12 @@ class _QuoteScreenState extends State<QuoteScreen> {
                           },
                           child: const Text('Version history'),
                         ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => SourceListScreen(
+                              quoteId: quote.id, gateway: widget.gateway))),
+                          child: const Text('View uploaded inputs'),
+                        ),
                         if (_message != null) _StateMessage(_message!),
                       ],
                     ),
@@ -513,6 +522,150 @@ class _QuoteScreenState extends State<QuoteScreen> {
       ),
     );
   }
+}
+
+class SourceListScreen extends StatefulWidget {
+  const SourceListScreen({super.key, required this.quoteId, required this.gateway});
+  final String quoteId;
+  final QuoteGateway gateway;
+  @override
+  State<SourceListScreen> createState() => _SourceListScreenState();
+}
+
+class _SourceListScreenState extends State<SourceListScreen> {
+  List<SourceData>? _sources;
+  bool _error = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _sources = null; _error = false; });
+    try {
+      final sources = await widget.gateway.sources(widget.quoteId);
+      if (mounted) setState(() => _sources = sources);
+    } catch (_) {
+      if (mounted) setState(() => _error = true);
+    }
+  }
+
+  Future<void> _delete(SourceData source) async {
+    final agreed = await showDialog<bool>(context: context, builder: (dialog) =>
+      AlertDialog(title: const Text('Delete this upload?'),
+        content: const Text('You will still have the quote, but this original input cannot be restored.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Delete')),
+        ]));
+    if (agreed != true) return;
+    try {
+      await widget.gateway.deleteSource(source.id);
+      if (mounted) _load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not delete upload. Try again.')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.mint,
+    appBar: AppBar(title: const Text('Uploaded inputs')),
+    body: _error ? _StateMessage('Could not load uploads.', onRetry: _load)
+      : _sources == null ? const Center(child: CircularProgressIndicator())
+      : _sources!.isEmpty ? const Center(child: Text('No uploaded voice notes or images saved.'))
+      : ListView(padding: const EdgeInsets.all(20), children: [
+          for (final source in _sources!) Card(child: ListTile(
+            leading: Icon(source.isImage ? Icons.image_outlined : Icons.mic_none_rounded),
+            title: Text(source.isImage ? 'Image' : 'Voice note'),
+            subtitle: Text(source.deleteAfter == null ? 'Kept until you delete it'
+                : 'Deletes ${quoteDate(source.deleteAfter!)}'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => SourcePreviewScreen(sourceId: source.id,
+                gateway: widget.gateway))),
+            trailing: IconButton(icon: const Icon(Icons.delete_outline),
+              tooltip: 'Delete upload', onPressed: () => _delete(source)),
+          )),
+        ]),
+  );
+}
+
+class SourcePreviewScreen extends StatefulWidget {
+  const SourcePreviewScreen({super.key, required this.sourceId, required this.gateway});
+  final String sourceId;
+  final QuoteGateway gateway;
+  @override
+  State<SourcePreviewScreen> createState() => _SourcePreviewScreenState();
+}
+
+class _SourcePreviewScreenState extends State<SourcePreviewScreen> {
+  final _player = AudioPlayer();
+  SourceData? _source;
+  Uint8List? _bytes;
+  bool _error = false;
+  bool _playing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _player.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _playing = false);
+    });
+  }
+
+  Future<void> _load() async {
+    setState(() { _error = false; _bytes = null; });
+    try {
+      final source = await widget.gateway.source(widget.sourceId);
+      final response = await http.get(Uri.parse(source.url)).timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) throw const QuoteFailure();
+      if (mounted) setState(() { _source = source; _bytes = response.bodyBytes; });
+    } catch (_) {
+      if (mounted) setState(() => _error = true);
+    }
+  }
+
+  Future<void> _toggle() async {
+    if (_bytes == null) return;
+    try {
+      if (_playing) {
+        await _player.stop();
+      } else {
+        await _player.play(BytesSource(_bytes!));
+      }
+      if (mounted) setState(() => _playing = !_playing);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not play voice note.')));
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.mint,
+    appBar: AppBar(title: Text(_source?.isImage == true ? 'Image' : 'Voice note')),
+    body: _error ? _StateMessage('Could not load this upload.', onRetry: _load)
+      : _bytes == null ? const Center(child: CircularProgressIndicator())
+      : Center(child: Padding(padding: const EdgeInsets.all(20), child:
+          _source!.isImage ? Image.memory(_bytes!, fit: BoxFit.contain)
+          : FilledButton.icon(onPressed: _toggle,
+              icon: Icon(_playing ? Icons.stop_rounded : Icons.play_arrow_rounded),
+              label: Text(_playing ? 'Stop' : 'Hear am')))),
+  );
 }
 
 class _QuoteReceipt extends StatelessWidget {
