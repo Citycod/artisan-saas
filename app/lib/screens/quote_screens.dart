@@ -118,6 +118,7 @@ class _MyQuotesScreenState extends State<MyQuotesScreen> {
                     const SizedBox(height: 10),
                     TextField(
                       onChanged: (value) => setState(() => _query = value),
+                      style: AppTheme.inputText,
                       decoration: InputDecoration(
                         hintText: 'Name',
                         filled: true,
@@ -1043,6 +1044,7 @@ class _ReviseScreenState extends State<ReviseScreen>
               controller: _text,
               maxLines: 4,
               onChanged: (_) => setState(() {}),
+              style: AppTheme.inputText,
               decoration: const InputDecoration(
                 filled: true,
                 fillColor: AppColors.paper,
@@ -1276,6 +1278,7 @@ class _RevisionReviewScreenState extends State<RevisionReviewScreen> {
                   TextField(
                     controller: _answer,
                     onChanged: (_) => setState(() {}),
+                    style: AppTheme.inputText,
                     decoration: const InputDecoration(
                       filled: true,
                       fillColor: AppColors.paper,
@@ -1464,6 +1467,7 @@ class _ReportWrongQuoteScreenState extends State<ReportWrongQuoteScreen> {
                           maxLines: 4,
                           maxLength: 5000,
                           onChanged: (_) => setState(() {}),
+                          style: AppTheme.inputText,
                           decoration: const InputDecoration(
                             filled: true,
                             fillColor: AppColors.paper,
@@ -1485,6 +1489,7 @@ class _ReportWrongQuoteScreenState extends State<ReportWrongQuoteScreen> {
                           maxLines: 4,
                           maxLength: 5000,
                           onChanged: (_) => setState(() {}),
+                          style: AppTheme.inputText,
                           decoration: const InputDecoration(
                             filled: true,
                             fillColor: AppColors.paper,

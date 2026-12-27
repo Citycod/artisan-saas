@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:artisan_quote/data/draft_api.dart';
 import 'package:artisan_quote/data/quote_api.dart';
 import 'package:artisan_quote/screens/quote_screens.dart';
+import 'package:artisan_quote/theme/app_colors.dart';
 import 'package:artisan_quote/theme/app_theme.dart';
 import 'package:artisan_quote/widgets/app_button.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -146,6 +147,10 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pump();
     expect(find.text('Amina'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).style?.color,
+      AppColors.ink,
+    );
     await tester.enterText(find.byType(TextField), 'Nobody');
     await tester.pump();
     expect(find.text('No matching customer.'), findsOneWidget);
@@ -266,6 +271,9 @@ void main() {
     await tester.pumpWidget(
       host(ReportWrongQuoteScreen(quote: api.quote, gateway: api)),
     );
+    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
+      expect(field.style?.color, AppColors.ink);
+    }
     await tester.enterText(find.byType(TextField).first, 'I said oak');
     await tester.enterText(find.byType(TextField).last, 'Oak cabinets');
     await tester.pump();
@@ -299,6 +307,10 @@ void main() {
     final api = FakeQuotes();
     await tester.pumpWidget(
       host(ReviseScreen(quote: api.quote, gateway: api, device: FakeDevice())),
+    );
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).style?.color,
+      AppColors.ink,
     );
     await tester.enterText(find.byType(TextField), 'Make workmanship 70 000');
     expect(

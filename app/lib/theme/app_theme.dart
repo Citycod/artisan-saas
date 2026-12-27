@@ -5,6 +5,8 @@ import 'app_colors.dart';
 abstract final class AppTheme {
   static const _fallback = ['NotoSans'];
 
+  static final TextStyle inputText = text(16, color: AppColors.ink);
+
   static TextStyle text(
     double size, {
     FontWeight weight = FontWeight.w500,
@@ -39,6 +41,15 @@ abstract final class AppTheme {
         bodyLarge: text(16),
         bodyMedium: text(15),
         bodySmall: text(13),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        hintStyle: text(16, color: AppColors.muted),
+        labelStyle: text(16, color: AppColors.muted),
+        floatingLabelStyle: text(14, color: AppColors.primary),
+      ),
+      dialogTheme: DialogThemeData(
+        titleTextStyle: text(20, weight: FontWeight.w800, color: AppColors.ink),
+        contentTextStyle: text(16, color: AppColors.ink),
       ),
       splashColor: AppColors.highlight.withValues(alpha: 0.15),
       focusColor: AppColors.focus,

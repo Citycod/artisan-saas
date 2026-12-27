@@ -1,5 +1,7 @@
 import 'package:artisan_quote/data/auth_api.dart';
 import 'package:artisan_quote/screens/auth_screens.dart';
+import 'package:artisan_quote/theme/app_colors.dart';
+import 'package:artisan_quote/theme/app_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -71,6 +73,47 @@ class EmailOnlyAuth extends FakeAuth {
 }
 
 void main() {
+  testWidgets('white sign-in and business inputs use readable ink text', (
+    tester,
+  ) async {
+    final gateway = FakeAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: AuthScreens(gateway: gateway, onComplete: () {}),
+      ),
+    );
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).style?.color,
+      AppColors.ink,
+    );
+
+    await tester.tap(find.text('Use phone instead'));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).style?.color,
+      AppColors.ink,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: AuthScreens(
+          key: const ValueKey('business'),
+          gateway: gateway,
+          onComplete: () {},
+          initialStep: AuthStep.business,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Your business'), findsOneWidget);
+    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
+      expect(field.style?.color, AppColors.ink);
+    }
+  });
+
   testWidgets('phone code and business flow keeps incorrect code on screen', (
     tester,
   ) async {
@@ -108,7 +151,9 @@ void main() {
     await tester.tap(find.text('Agree and continue'));
     await tester.pump();
     expect(completed, isFalse);
-    await tester.tap(find.text('I agree to this use of my inputs and customer details.'));
+    await tester.tap(
+      find.text('I agree to this use of my inputs and customer details.'),
+    );
     await tester.tap(find.text('Agree and continue'));
     await tester.pump();
     expect(completed, isTrue);

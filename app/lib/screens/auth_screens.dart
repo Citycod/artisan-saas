@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../data/auth_api.dart';
 import '../data/session_profile_model.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 
 enum AuthStep { phone, code, business, privacy }
 
@@ -344,6 +345,7 @@ class _AuthScreensState extends State<AuthScreens> {
         controller: _email,
         keyboardType: TextInputType.emailAddress,
         autofillHints: const [AutofillHints.email],
+        style: AppTheme.inputText,
         decoration: InputDecoration(
           hintText: 'you@example.com',
           filled: true,
@@ -377,7 +379,11 @@ class _AuthScreensState extends State<AuthScreens> {
             ),
             child: const Text(
               '+234',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: AppColors.ink,
+              ),
             ),
           ),
           const SizedBox(width: 10),
@@ -389,7 +395,11 @@ class _AuthScreensState extends State<AuthScreens> {
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(11),
               ],
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              style: AppTheme.text(
+                18,
+                weight: FontWeight.bold,
+                color: AppColors.ink,
+              ),
               decoration: InputDecoration(
                 hintText: '803 000 0000',
                 filled: true,
@@ -495,6 +505,7 @@ class _AuthScreensState extends State<AuthScreens> {
       TextField(
         controller: _business,
         textCapitalization: TextCapitalization.words,
+        style: AppTheme.inputText,
         decoration: InputDecoration(
           hintText: 'e.g. Musa Wood Works',
           filled: true,
@@ -538,6 +549,7 @@ class _AuthScreensState extends State<AuthScreens> {
         controller: _email,
         enabled: _verifiedEmail == null,
         keyboardType: TextInputType.emailAddress,
+        style: AppTheme.inputText,
         decoration: const InputDecoration(
           labelText: 'Email (optional)',
           filled: true,
@@ -797,6 +809,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           const SizedBox(height: 8),
                           TextField(
                             controller: _name,
+                            style: AppTheme.inputText,
                             decoration: const InputDecoration(
                               filled: true,
                               fillColor: AppColors.paper,
@@ -811,6 +824,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           const SizedBox(height: 8),
                           TextField(
                             controller: _trade,
+                            style: AppTheme.inputText,
                             decoration: const InputDecoration(
                               filled: true,
                               fillColor: AppColors.paper,
@@ -826,6 +840,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           TextField(
                             controller: _email,
                             keyboardType: TextInputType.emailAddress,
+                            style: AppTheme.inputText,
                             onChanged: (_) =>
                                 setState(() => _emailVerified = false),
                             decoration: const InputDecoration(
@@ -882,6 +897,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             TextField(
                               controller: field.$1,
                               keyboardType: field.$3,
+                              style: AppTheme.inputText,
                               decoration: InputDecoration(
                                 filled: true,
                                 fillColor: AppColors.paper,
@@ -985,6 +1001,7 @@ Future<bool> showEmailVerification(
                   TextField(
                     controller: code,
                     keyboardType: TextInputType.number,
+                    style: AppTheme.inputText,
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
                       LengthLimitingTextInputFormatter(6),
