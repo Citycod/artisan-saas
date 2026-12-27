@@ -81,7 +81,9 @@ shorebird patches set-track --release-version=0.1.0+2 --patch-number=1 --track=s
 ```
 
 Use the same `--dart-define` as the release. Test the patch before promoting it
-to stable. A patch downloads on one launch and runs on the next. A change to
+to stable. `shorebird preview` reinstalls the app and clears its local data;
+use a disposable emulator or a device whose data you have backed up. A patch
+downloads on one launch and runs on the next. A change to
 Kotlin, Android permissions or resources, a native plugin, a new font family,
 or the Flutter version needs a **new APK**: increase `version` in
 `app/pubspec.yaml`, run `shorebird release android --artifact apk` again, and
