@@ -35,6 +35,14 @@ shorebird release android --artifact apk --dart-define=API_BASE_URL=https://arti
 
 Distribute only the APK path printed by Shorebird; a separate Flutter build cannot receive its patches. See `docs/RELEASING.md` for signing, version values and patch commands. Transfer it privately to an Android phone, allow installation from that source when prompted, then open Artisan Quote. Check sign-in, consent, recording, image picking, background stop, quote correction, PDF sharing to WhatsApp, and sharing audio or images back into the app. Check source review and deletion. These phone checks remain open.
 
+## Update and OTP verification, 27 Dec 2026
+
+- `shorebird doctor`: no issues. Shorebird release `0.1.0+2` published successfully with Flutter 3.50.4 and the existing signing setup. The APK is at `app/build/app/outputs/flutter-apk/app-release.apk` (63.0 MB).
+- Android SDK `aapt` reports package `com.citycod.artisanquote`, version code 2, version name `0.1.0`, and label `Artisan Quote`. `apksigner verify --verbose` reports one signer and valid v2 signing.
+- Backend: `80 passed, 2 warnings`; Flutter: `No issues found!` and `70 tests passed`. The BulkSMS sender test uses the documented top-level `status` field and bearer token.
+- Phone OTP stays disabled until the account token and approved sender ID are saved in the server environment; the local `.env` has placeholders only. Email sign-up does not require a phone. A real SMS, an HTTPS APK download link, and real-phone checks remain.
+- Flutter 3.50.4 warns that existing `flutter_image_compress_common` and `flutter_tts` plugins apply the Kotlin Gradle Plugin; review their updates before a future Flutter upgrade.
+
 ## Verification, 24 Dec 2026
 
 - Backend SQLite suite: `79 passed, 2 warnings in 15.42s` after the Step 7 merge.
