@@ -3,7 +3,7 @@
 The Android application ID is `com.citycod.artisanquote`. Keep using the existing
 ignored `app/android/artisanquote-release.jks` and `app/android/key.properties`.
 Back up both privately. Never commit their contents. The current tester version is
-`0.1.0+3`; increase the build number before the next release. A `flutter build apk`
+`0.1.0+5`; increase the build number before the next release. A `flutter build apk`
 build is not Shorebird-enabled.
 
 ## One-time Shorebird setup
@@ -57,7 +57,7 @@ Put the published APK at an HTTPS download URL, then set these on the Render web
 service and select **Save and deploy**:
 
 ```text
-APP_LATEST_VERSION=0.1.0+3
+APP_LATEST_VERSION=0.1.0+5
 APP_MINIMUM_VERSION=0.1.0+2
 APP_APK_URL=https://<your-real-apk-download-link>
 ```
@@ -75,10 +75,10 @@ Patch Dart-only changes that do not require new native code or permissions:
 
 ```powershell
 cd C:\Users\user\Downloads\artisan-quote\artisan-quote\app
-shorebird patch android --release-version=0.1.0+3 --track=staging --dart-define=API_BASE_URL=https://artisan-saas-n2og.onrender.com
-shorebird preview --release-version=0.1.0+3 --track=staging
+shorebird patch android --release-version=0.1.0+5 --track=staging --dart-define=API_BASE_URL=https://artisan-saas-n2og.onrender.com
+shorebird preview --release-version=0.1.0+5 --track=staging
 # After checking it on a real phone, replace 1 with the printed patch number:
-shorebird patches set-track --release-version=0.1.0+3 --patch-number=<printed-patch-number> --track=stable
+shorebird patches set-track --release-version=0.1.0+5 --patch-number=<printed-patch-number> --track=stable
 ```
 
 Use the same `--dart-define` as the release. Test the patch before promoting it

@@ -1,9 +1,12 @@
 import 'package:artisan_quote/data/auth_api.dart';
+import 'package:artisan_quote/data/app_version.dart';
+import 'package:artisan_quote/main.dart';
 import 'package:artisan_quote/screens/auth_screens.dart';
 import 'package:artisan_quote/theme/app_colors.dart';
 import 'package:artisan_quote/theme/app_theme.dart';
 import 'package:artisan_quote/widgets/app_button.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FakeAuth extends AuthGateway {
@@ -73,37 +76,162 @@ class EmailOnlyAuth extends FakeAuth {
   };
 }
 
+class _NamedAuth extends FakeAuth {
+  @override
+  Future<Map<String, dynamic>> profile() async => {
+    'business_name': 'Uplix Tech Solutions',
+    'trade': 'Electrician',
+    'consented': true,
+  };
+}
+
+class _NoUpdate implements AppVersionGateway {
+  @override
+  Future<AppUpdateNotice?> check() async => null;
+  @override
+  Future<bool> open(Uri url) async => false;
+  @override
+  void dispose() {}
+}
+
 void main() {
+  testWidgets('signed-in Home uses the saved business name', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = AuthSessionStore.instance;
+    await store.clear();
+    await store.saveTokens({
+      'access_token': 'test-access',
+      'refresh_token': 'test-refresh',
+      'expires_in': 900,
+    });
+    addTearDown(store.clear);
+    await tester.pumpWidget(
+      ArtisanQuoteApp(
+        onboarded: true,
+        saveOnboarding: () async {},
+        requireAuth: true,
+        authGateway: _NamedAuth(),
+        versionGateway: _NoUpdate(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump();
+    expect(find.text('Uplix Tech Solutions'), findsOneWidget);
+    expect(find.text('Artisan'), findsNothing);
+  });
+
+  testWidgets('work choices cover more trades and save the selected trade', (
+    tester,
+  ) async {
+    final gateway = FakeAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: AuthScreens(
+          gateway: gateway,
+          initialStep: AuthStep.business,
+          onComplete: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final work in [
+      'Electrician',
+      'Tiler',
+      'Solar Installer',
+      'AC Technician',
+      'Mechanic',
+      'Phone Repairer',
+      'Hairdresser',
+      'Caterer',
+    ]) {
+      expect(find.text(work), findsOneWidget);
+    }
+    await tester.enterText(find.byType(TextField).first, 'Ada Services');
+    await tester.ensureVisible(find.text('Electrician'));
+    await tester.tap(find.text('Electrician'));
+    await tester.tap(find.text('Finish'));
+    await tester.pump();
+    expect(gateway.trade, 'Electrician');
+  });
+
+  testWidgets('another work requires and saves the actual profession', (
+    tester,
+  ) async {
+    final gateway = FakeAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: AuthScreens(
+          gateway: gateway,
+          initialStep: AuthStep.business,
+          onComplete: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, 'Ada Services');
+    await tester.ensureVisible(find.text('Another work'));
+    await tester.tap(find.text('Another work'));
+    await tester.pump();
+    expect(find.widgetWithText(TextField, 'Write your work'), findsOneWidget);
+    await tester.tap(find.text('Finish'));
+    await tester.pump();
+    expect(gateway.trade, isNull);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Write your work'),
+      'Sign maker',
+    );
+    await tester.tap(find.text('Finish'));
+    await tester.pump();
+    expect(gateway.trade, 'Sign maker');
+  });
+
   testWidgets('green action buttons use white text and icons', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
         home: Scaffold(
-          body: AppButton(
-            label: 'Send am',
-            icon: Icons.send,
-            onPressed: () {},
-          ),
+          body: AppButton(label: 'Send am', icon: Icons.send, onPressed: () {}),
         ),
       ),
     );
-    expect(tester.widget<Text>(find.text('Send am')).style?.color, AppColors.paper);
+    expect(
+      tester.widget<Text>(find.text('Send am')).style?.color,
+      AppColors.paper,
+    );
     expect(tester.widget<Icon>(find.byIcon(Icons.send)).color, AppColors.paper);
-    expect(tester.widget<Material>(find.ancestor(
-      of: find.text('Send am'), matching: find.byType(Material),
-    ).first).color, AppColors.primary);
+    expect(
+      tester
+          .widget<Material>(
+            find
+                .ancestor(
+                  of: find.text('Send am'),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .color,
+      AppColors.primary,
+    );
   });
 
-  testWidgets('privacy action and retention chips stay readable', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.light,
-      home: AuthScreens(
-        gateway: FakeAuth(), initialStep: AuthStep.privacy,
-        onComplete: () {},
+  testWidgets('privacy action and retention chips stay readable', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: AuthScreens(
+          gateway: FakeAuth(),
+          initialStep: AuthStep.privacy,
+          onComplete: () {},
+        ),
       ),
-    ));
+    );
     final button = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Agree and continue'));
+      find.widgetWithText(FilledButton, 'Agree and continue'),
+    );
     expect(button.style?.backgroundColor?.resolve({}), AppColors.primary);
     expect(button.style?.foregroundColor?.resolve({}), AppColors.paper);
     for (final chip in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip))) {
@@ -112,19 +240,25 @@ void main() {
     }
   });
 
-  testWidgets('profile actions are readable on dark background', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.light,
-      home: ProfileScreen(gateway: FakeAuth(), onLogout: () async {}),
-    ));
+  testWidgets('profile actions are readable on dark background', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: ProfileScreen(gateway: FakeAuth(), onLogout: () async {}),
+      ),
+    );
     await tester.pump();
     for (final label in ['Verify email', 'Log out']) {
       final button = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, label));
+        find.widgetWithText(TextButton, label),
+      );
       expect(button.style?.foregroundColor?.resolve({}), AppColors.paper);
     }
     final logo = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, 'Add logo'));
+      find.widgetWithText(OutlinedButton, 'Add logo'),
+    );
     expect(logo.style?.foregroundColor?.resolve({}), AppColors.paper);
   });
 
@@ -239,6 +373,15 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull, reason: '$step overflowed');
+      if (step == AuthStep.business) {
+        await tester.ensureVisible(find.text('Another work'));
+        await tester.pump();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Expanded work choices overflowed',
+        );
+      }
     }
   });
 

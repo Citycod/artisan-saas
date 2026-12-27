@@ -16,6 +16,51 @@ class _EmptyQuotes extends QuoteGateway {
 }
 
 void main() {
+  testWidgets('Home greets the saved business name without overflowing', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 640),
+            textScaler: TextScaler.linear(1.3),
+          ),
+          child: HomeScreen(
+            quoteGateway: _EmptyQuotes(),
+            businessName: 'Uplix Tech Solutions',
+            onProfile: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Uplix Tech Solutions'), findsOneWidget);
+    expect(find.text('Artisan'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: HomeScreen(
+          quoteGateway: _EmptyQuotes(),
+          businessName:
+              'A very long business name that cannot fit in the header',
+          onProfile: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('first launch can skip the story', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

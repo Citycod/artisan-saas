@@ -33,6 +33,7 @@ class _AuthScreensState extends State<AuthScreens> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
   final _business = TextEditingController();
+  final _otherWork = TextEditingController();
   final _email = TextEditingController();
   late AuthStep _step = widget.initialStep;
   String? _trade;
@@ -76,6 +77,7 @@ class _AuthScreensState extends State<AuthScreens> {
     _phone.dispose();
     _code.dispose();
     _business.dispose();
+    _otherWork.dispose();
     _email.dispose();
     super.dispose();
   }
@@ -161,11 +163,12 @@ class _AuthScreensState extends State<AuthScreens> {
 
   Future<void> _saveBusiness() => _perform(() async {
     final name = _business.text.trim();
-    if (name.isEmpty || _trade == null) {
+    final work = _trade == 'Another work' ? _otherWork.text.trim() : _trade;
+    if (name.isEmpty || work == null || work.isEmpty) {
       setState(() => _error = 'Enter your business name and work.');
       return;
     }
-    await widget.gateway.saveProfile(name, _trade!);
+    await widget.gateway.saveProfile(name, work);
     if (_logoPath != null) await widget.gateway.uploadLogo(_logoPath!);
     if (!mounted) return;
     if (_email.text.trim().isNotEmpty && _email.text.trim() != _verifiedEmail) {
@@ -529,6 +532,30 @@ class _AuthScreensState extends State<AuthScreens> {
             'Welder',
             'Plumber',
             'Painter',
+            'Electrician',
+            'Tiler',
+            'Bricklayer',
+            'Roofer',
+            'POP Installer',
+            'Furniture Maker',
+            'Upholsterer',
+            'Aluminium Fabricator',
+            'Glass Installer',
+            'Solar Installer',
+            'AC Technician',
+            'Generator Technician',
+            'Mechanic',
+            'Auto Electrician',
+            'Phone Repairer',
+            'Appliance Repairer',
+            'Shoemaker',
+            'Hairdresser',
+            'Barber',
+            'Caterer',
+            'Baker',
+            'Photographer',
+            'Event Decorator',
+            'Cleaner',
             'Another work',
           ])
             ChoiceChip(
@@ -537,13 +564,26 @@ class _AuthScreensState extends State<AuthScreens> {
               onSelected: (_) => setState(() => _trade = work),
               selectedColor: AppColors.primary,
               backgroundColor: AppColors.deep,
-              labelStyle: TextStyle(
-                color: AppColors.paper,
-              ),
+              labelStyle: TextStyle(color: AppColors.paper),
               side: const BorderSide(color: AppColors.outlineOnDeep),
             ),
         ],
       ),
+      if (_trade == 'Another work') ...[
+        const SizedBox(height: 12),
+        TextField(
+          controller: _otherWork,
+          textCapitalization: TextCapitalization.words,
+          style: AppTheme.inputText,
+          maxLength: 100,
+          decoration: const InputDecoration(
+            labelText: 'Write your work',
+            hintText: 'e.g. Sign maker',
+            filled: true,
+            fillColor: AppColors.paper,
+          ),
+        ),
+      ],
       const SizedBox(height: 22),
       TextField(
         controller: _email,
@@ -959,7 +999,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     setState(() => _keepMedia = false),
                                 selectedColor: AppColors.primary,
                                 backgroundColor: AppColors.surface,
-                                labelStyle: const TextStyle(color: AppColors.paper),
+                                labelStyle: const TextStyle(
+                                  color: AppColors.paper,
+                                ),
                               ),
                               ChoiceChip(
                                 label: const Text('Keep until I delete'),
@@ -968,7 +1010,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     setState(() => _keepMedia = true),
                                 selectedColor: AppColors.primary,
                                 backgroundColor: AppColors.surface,
-                                labelStyle: const TextStyle(color: AppColors.paper),
+                                labelStyle: const TextStyle(
+                                  color: AppColors.paper,
+                                ),
                               ),
                             ],
                           ),

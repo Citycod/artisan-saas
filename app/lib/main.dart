@@ -199,6 +199,8 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
       final screen = input.kind == SharedKind.image
           ? SnapScreen(initialPath: path, gateway: gateway, device: device)
           : HomeScreen(
+              businessName:
+                  _sessionProfile.profile?['business_name'] as String?,
               initialState: HomeVisualState.recorded,
               initialRecordingPath: path,
               gateway: gateway,
@@ -271,72 +273,77 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      ChangeNotifierProvider<SessionProfileModel>.value(
-        value: _sessionProfile,
-        child: MaterialApp(
-          navigatorKey: _navigator,
-          navigatorObservers: [captureRouteObserver],
-          title: 'Artisan Quote',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          home: switch (_stage) {
-            _RouteStage.splash => SplashScreen(
-              onStart: () {
-                if (widget.onboarded) {
-                  unawaited(_enterAfterSplash());
-                } else {
-                  setState(() => _stage = _RouteStage.story);
-                }
-              },
-            ),
-            _RouteStage.story => PopScope(
-              canPop: false,
-              onPopInvokedWithResult: (didPop, _) {
-                if (didPop) return;
-                setState(() {
-                  if (_story > 0) {
-                    _story--;
-                  } else {
-                    _stage = _RouteStage.splash;
-                  }
-                });
-              },
-              child: StoryScreen(
-                index: _story,
-                onSkip: _finishStory,
-                onNext: () {
-                  if (_story == 2) {
-                    _finishStory();
-                  } else {
-                    setState(() => _story++);
-                  }
-                },
-              ),
-            ),
-            _RouteStage.auth => AuthScreens(
-              gateway: _auth,
-              sessionProfile: _sessionProfile,
-              initialStep: _authStep,
-              onComplete: () {
-                setState(() => _stage = _RouteStage.home);
-                _deliverShared();
-              },
-            ),
-            _RouteStage.home => HomeScreen(
-              onProfile: widget.requireAuth
-                  ? () {
-                      _navigator.currentState?.push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              ProfileScreen(gateway: _auth, onLogout: _logout),
-                        ),
-                      );
-                    }
-                  : null,
-              onLogout: widget.requireAuth ? _logout : null,
-            ),
+  Widget build(
+    BuildContext context,
+  ) => ChangeNotifierProvider<SessionProfileModel>.value(
+    value: _sessionProfile,
+    child: MaterialApp(
+      navigatorKey: _navigator,
+      navigatorObservers: [captureRouteObserver],
+      title: 'Artisan Quote',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      home: switch (_stage) {
+        _RouteStage.splash => SplashScreen(
+          onStart: () {
+            if (widget.onboarded) {
+              unawaited(_enterAfterSplash());
+            } else {
+              setState(() => _stage = _RouteStage.story);
+            }
           },
         ),
-      );
+        _RouteStage.story => PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            setState(() {
+              if (_story > 0) {
+                _story--;
+              } else {
+                _stage = _RouteStage.splash;
+              }
+            });
+          },
+          child: StoryScreen(
+            index: _story,
+            onSkip: _finishStory,
+            onNext: () {
+              if (_story == 2) {
+                _finishStory();
+              } else {
+                setState(() => _story++);
+              }
+            },
+          ),
+        ),
+        _RouteStage.auth => AuthScreens(
+          gateway: _auth,
+          sessionProfile: _sessionProfile,
+          initialStep: _authStep,
+          onComplete: () {
+            setState(() => _stage = _RouteStage.home);
+            _deliverShared();
+          },
+        ),
+        _RouteStage.home => ListenableBuilder(
+          listenable: _sessionProfile,
+          builder: (context, _) => HomeScreen(
+            businessName: _sessionProfile.profile?['business_name'] as String?,
+            onProfile: widget.requireAuth
+                ? () {
+                    _navigator.currentState?.push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            ProfileScreen(gateway: _auth, onLogout: _logout),
+                      ),
+                    );
+                  }
+                : null,
+            onLogout: widget.requireAuth ? _logout : null,
+          ),
+        ),
+      },
+    ),
+  );
 }
