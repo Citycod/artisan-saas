@@ -1,4 +1,5 @@
 """Phone OTP, session and profile API. No secret or personal data is logged."""
+import base64
 import hashlib
 import hmac
 import json
@@ -125,6 +126,35 @@ class GmailSmtpSender:
             raise HTTPException(status_code=503, detail="Email delivery is unavailable") from None
 
 
+class MailjetEmailSender:
+    """Send OTP through Mailjet's HTTPS API for hosts that block SMTP."""
+    def send(self, email: str, code: str) -> None:
+        api_key = os.getenv("MAILJET_API_KEY", "")
+        secret_key = os.getenv("MAILJET_SECRET_KEY", "")
+        sender = os.getenv("MAILJET_FROM_EMAIL", "")
+        if not api_key or not secret_key or not sender:
+            raise HTTPException(status_code=503, detail="Email delivery is unavailable")
+        html, plain = verification_email(code)
+        payload = json.dumps({"Messages": [{
+            "From": {"Email": sender, "Name": "Artisan Quote"},
+            "To": [{"Email": email}],
+            "Subject": "Your Artisan Quote code",
+            "TextPart": plain,
+            "HTMLPart": html,
+        }]}).encode()
+        credentials = base64.b64encode(f"{api_key}:{secret_key}".encode()).decode()
+        request = UrlRequest("https://api.mailjet.com/v3.1/send", data=payload,
+                             headers={"Content-Type": "application/json",
+                                      "Authorization": f"Basic {credentials}"}, method="POST")
+        try:
+            with urlopen(request, timeout=10) as response:
+                result = json.load(response)
+            if result["Messages"][0]["Status"] != "success":
+                raise ValueError("Email rejected")
+        except Exception:
+            raise HTTPException(status_code=503, detail="Email delivery is unavailable") from None
+
+
 _dev_sms = FakeSmsSender()
 _dev_email = FakeEmailSender()
 
@@ -136,13 +166,25 @@ def phone_otp_enabled() -> bool:
             bool(os.getenv("BULKSMS_NIGERIA_API_TOKEN") and os.getenv("BULKSMS_NIGERIA_SENDER_ID")))
 
 
+def email_delivery_ready() -> bool:
+    provider = os.getenv("EMAIL_DELIVERY_PROVIDER", "smtp").lower()
+    if provider == "mailjet":
+        return all(os.getenv(key) for key in (
+            "MAILJET_API_KEY", "MAILJET_SECRET_KEY", "MAILJET_FROM_EMAIL"))
+    if provider == "smtp":
+        return bool(os.getenv("SMTP_USERNAME") and os.getenv("SMTP_APP_PASSWORD"))
+    return False
+
+
 def validate_delivery_config() -> None:
     if os.getenv("APP_ENV", "production") == "development":
         return
     if len(os.getenv("AUTH_SECRET", "")) < 32:
         raise RuntimeError("AUTH_SECRET is not configured")
     sms = phone_otp_enabled()
-    email = bool(os.getenv("SMTP_USERNAME") and os.getenv("SMTP_APP_PASSWORD"))
+    if os.getenv("EMAIL_DELIVERY_PROVIDER", "smtp").lower() not in {"smtp", "mailjet"}:
+        raise RuntimeError("Unknown email delivery provider")
+    email = email_delivery_ready()
     if not sms and not email:
         raise RuntimeError("No production OTP delivery sender is configured")
     if sms and (not os.getenv("SMS_DAILY_CAP_KOBO") or not os.getenv("SMS_MAX_COST_KOBO")):
@@ -158,13 +200,15 @@ def get_sms_sender() -> SmsSender:
 def get_email_sender() -> EmailSender:
     if os.getenv("APP_ENV", "production") == "development":
         return _dev_email
+    if os.getenv("EMAIL_DELIVERY_PROVIDER", "smtp").lower() == "mailjet":
+        return MailjetEmailSender()
     return GmailSmtpSender()
 
 
 @router.get("/auth/methods")
 def auth_methods() -> dict:
     return {"email": os.getenv("APP_ENV", "production") == "development" or
-            bool(os.getenv("SMTP_USERNAME") and os.getenv("SMTP_APP_PASSWORD")),
+            email_delivery_ready(),
             "phone": phone_otp_enabled()}
 
 

@@ -24,6 +24,14 @@ services:
         sync: false
       - key: SMTP_APP_PASSWORD
         sync: false
+      - key: EMAIL_DELIVERY_PROVIDER
+        sync: false
+      - key: MAILJET_API_KEY
+        sync: false
+      - key: MAILJET_SECRET_KEY
+        sync: false
+      - key: MAILJET_FROM_EMAIL
+        sync: false
       - key: PHONE_OTP_ENABLED
         sync: false
       - key: GEMINI_API_KEY
