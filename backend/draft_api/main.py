@@ -3,6 +3,9 @@ from contextlib import asynccontextmanager
 from pydantic import ValidationError
 from pydantic import BaseModel, ConfigDict, StrictInt
 from typing import Literal
+import os
+import re
+from urllib.parse import urlparse
 from sqlalchemy import func, select, text as sql_text
 from sqlalchemy.orm import Session
 
@@ -34,6 +37,23 @@ app.include_router(auth_router)
 def health(session: Session = Depends(get_session)) -> dict:
     session.execute(sql_text("SELECT 1"))
     return {"ok": True}
+
+
+@app.get("/app-version")
+def app_version() -> dict:
+    latest = os.getenv("APP_LATEST_VERSION", "")
+    minimum = os.getenv("APP_MINIMUM_VERSION", "")
+    apk_url = os.getenv("APP_APK_URL", "")
+    version_pattern = r"\d+\.\d+\.\d+\+\d+"
+    parsed_url = urlparse(apk_url)
+    if (not re.fullmatch(version_pattern, latest) or
+            not re.fullmatch(version_pattern, minimum) or
+            tuple(map(int, latest.replace("+", ".").split("."))) <
+            tuple(map(int, minimum.replace("+", ".").split("."))) or
+            parsed_url.scheme != "https" or not parsed_url.netloc):
+        raise HTTPException(status_code=503, detail="App version is unavailable")
+    return {"latest_version": latest, "minimum_version": minimum,
+            "apk_url": apk_url}
 
 
 class DraftPatch(BaseModel):

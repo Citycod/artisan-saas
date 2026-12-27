@@ -64,7 +64,7 @@ The first release covers quoting and revising; payments and progress tracking fo
 
 The proposed build is a Flutter app (Android first) with all AI processing on our server. This lets us change speech models without releasing an app update.
 
-Authentication runs in FastAPI with Neon PostgreSQL, without Neon Auth. Email OTP or phone OTP can sign up and log in. Gmail SMTP delivers email codes; BulkSMS Nigeria will deliver phone codes when funded. Both are six digits, stored as keyed hashes, expire after five minutes, permit three attempts, and are single-use. A 60-second resend wait, per-number or email and IP limits, and a daily SMS budget protect delivery. Access tokens live for 15 minutes; rotating refresh tokens live for 30 days and are stored hashed. Logout revokes the session. The Android app keeps tokens in secure storage and uses provider `ChangeNotifier` for session and profile state. Protected records are scoped to the signed-in artisan. Business name and trade are required for new artisans; bank details and logo are optional. Phone-created accounts may optionally verify an email in Profile.
+Authentication runs in FastAPI with Neon PostgreSQL, without Neon Auth. Email OTP or phone OTP can sign up and log in. Email-only registration does not require a phone number. Gmail SMTP delivers email codes; BulkSMS Nigeria delivers phone codes when configured. Both are six digits, stored as keyed hashes, expire after five minutes, permit three attempts, and are single-use. A 60-second resend wait, per-number or email and IP limits, and a daily SMS budget protect delivery. Access tokens live for 15 minutes; rotating refresh tokens live for 30 days and are stored hashed. Logout revokes the session. The Android app keeps tokens in secure storage and uses provider `ChangeNotifier` for session and profile state. Protected records are scoped to the signed-in artisan. Business name and trade are required for new artisans; bank details and logo are optional. Phone-created accounts may optionally verify an email in Profile.
 
 | Part | Proposal |
 | --- | --- |
@@ -79,7 +79,7 @@ Authentication runs in FastAPI with Neon PostgreSQL, without Neon Auth. Email OT
 
 | Record | Key fields |
 | --- | --- |
-| Artisan | phone, business name, trade, optional verified email, logo, optional bank details, plan |
+| Artisan | email or phone sign-in, business name, trade, optional logo and bank details, plan; a phone number is not required for email sign-up |
 | Customer | name, phone, artisan |
 | Quote | number, customer, status, current version |
 | Quote version | line items, workmanship, transport, notes, total |

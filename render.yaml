@@ -25,7 +25,7 @@ services:
       - key: SMTP_APP_PASSWORD
         sync: false
       - key: PHONE_OTP_ENABLED
-        value: 'false'
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
@@ -52,6 +52,12 @@ services:
         value: 40
       - key: MAX_UPLOAD_BYTES_PER_DAY
         value: 157286400
+      - key: APP_LATEST_VERSION
+        sync: false
+      - key: APP_MINIMUM_VERSION
+        sync: false
+      - key: APP_APK_URL
+        sync: false
 
   - type: cron
     name: artisan-media-purge

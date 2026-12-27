@@ -377,7 +377,7 @@ def test_bulk_sms_and_gmail_smtp_payloads(monkeypatch):
     def capture(request, timeout):
         sent.append(request)
         if request.full_url.endswith("/sms"):
-            return Reply({"data": {"status": "success", "message_id": "sample"}})
+            return Reply({"status": "success", "data": {"message_id": "sample"}})
         return Reply({"id": "sample"})
 
     monkeypatch.setenv("BULKSMS_NIGERIA_API_TOKEN", "test-token")
@@ -403,7 +403,8 @@ def test_bulk_sms_and_gmail_smtp_payloads(monkeypatch):
     sms = json.loads(sent[0].data)
     mail = sent[1]
     assert sent[0].full_url == "https://www.bulksmsnigeria.com/api/v2/sms"
-    assert sms["gateway"] == "otp" and sms["api_token"] == "test-token"
+    assert sms["gateway"] == "otp" and "api_token" not in sms
+    assert sent[0].get_header("Authorization") == "Bearer test-token"
     assert sms["to"] == "2348031234567" and "123456" in sms["body"]
     assert mail["To"] == "user@example.com"
     assert "654321" in mail.get_body(preferencelist=("html",)).get_content()

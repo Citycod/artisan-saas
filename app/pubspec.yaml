@@ -1,7 +1,7 @@
 name: artisan_quote
 description: "Voice-first quotations for Nigerian artisans."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.0+2
 
 environment:
   sdk: ^3.14.0
@@ -16,12 +16,14 @@ dependencies:
   http: ^1.7.0
   image_picker: ^1.2.4
   material_ui: ^1.1.0
+  package_info_plus: ^10.2.2
   path_provider: ^2.1.7
   permission_handler: ^13.1.1
   provider: ^6.1.5+1
   record: ^7.2.0
   share_plus: ^13.3.1
   shared_preferences: ^2.5.6
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   integration_test:
@@ -34,6 +36,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/photos/
+    - shorebird.yaml
   fonts:
     - family: Manrope
       fonts:

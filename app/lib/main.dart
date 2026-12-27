@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 
 import 'data/capture_device.dart';
+import 'data/app_version.dart';
 import 'data/auth_api.dart';
 import 'data/session_profile_model.dart';
 import 'data/draft_api.dart';
@@ -16,6 +17,7 @@ import 'navigation/capture_route_observer.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/type_snap_screens.dart';
 import 'theme/app_theme.dart';
+import 'theme/app_colors.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,6 +43,7 @@ class ArtisanQuoteApp extends StatefulWidget {
     this.shareInbox,
     this.requireAuth = false,
     this.authGateway,
+    this.versionGateway,
   });
 
   final bool onboarded;
@@ -48,6 +51,7 @@ class ArtisanQuoteApp extends StatefulWidget {
   final ShareInbox? shareInbox;
   final bool requireAuth;
   final AuthGateway? authGateway;
+  final AppVersionGateway? versionGateway;
 
   @override
   State<ArtisanQuoteApp> createState() => _ArtisanQuoteAppState();
@@ -63,6 +67,8 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
   HttpDraftGateway? _sharedGateway;
   PhoneCaptureDevice? _sharedDevice;
   late final AuthGateway _auth = widget.authGateway ?? HttpAuthGateway();
+  late final AppVersionGateway _version =
+      widget.versionGateway ?? HttpAppVersionGateway();
   late final SessionProfileModel _sessionProfile = SessionProfileModel(_auth);
   AuthStep _authStep = AuthStep.phone;
   bool _entering = false;
@@ -72,6 +78,11 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
     super.initState();
     _sharedSubscription = _inbox.events.listen(_acceptShared);
     unawaited(_inbox.start());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (widget.requireAuth || widget.versionGateway != null)) {
+        unawaited(_checkForUpdate());
+      }
+    });
     if (widget.onboarded) {
       Future<void>.delayed(const Duration(milliseconds: 1100), () {
         if (mounted && _stage == _RouteStage.splash) {
@@ -90,6 +101,7 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
     if (widget.authGateway == null && _auth is HttpAuthGateway) {
       _auth.dispose();
     }
+    if (widget.versionGateway == null) _version.dispose();
     _sessionProfile.dispose();
     super.dispose();
   }
@@ -97,6 +109,71 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
   void _acceptShared(SharedInput input) {
     _pendingShared = input;
     _deliverShared();
+  }
+
+  Future<void> _checkForUpdate() async {
+    final notice = await _version.check();
+    if (!mounted || notice == null) return;
+    final navigator = _navigator.currentState;
+    if (navigator == null) return;
+    await showDialog<void>(
+      context: navigator.context,
+      barrierDismissible: !notice.required,
+      builder: (dialogContext) => PopScope(
+        canPop: !notice.required,
+        child: AlertDialog(
+          backgroundColor: AppColors.paper,
+          title: Text(
+            'Update Artisan Quote',
+            style: AppTheme.text(
+              21,
+              color: AppColors.ink,
+              weight: FontWeight.w800,
+            ),
+          ),
+          content: Text(
+            notice.required
+                ? 'Update to version ${notice.latestVersion} to continue.'
+                : 'Version ${notice.latestVersion} is ready.',
+            style: AppTheme.text(15, color: AppColors.ink),
+          ),
+          actions: [
+            if (!notice.required)
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Later'),
+              ),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  final opened = await _version.open(notice.apkUrl);
+                  if (!opened && dialogContext.mounted) {
+                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      const SnackBar(
+                        content: Text('Could not open update link'),
+                      ),
+                    );
+                  } else if (opened &&
+                      !notice.required &&
+                      dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
+                } catch (_) {
+                  if (dialogContext.mounted) {
+                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      const SnackBar(
+                        content: Text('Could not open update link'),
+                      ),
+                    );
+                  }
+                }
+              },
+              child: const Text('Update'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _deliverShared() {
@@ -157,14 +234,17 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
           _sessionProfile.profile = profile;
           _sessionProfile.signedInNow();
           if (!mounted) return;
-          if (profile['business_name'] != null && profile['trade'] != null &&
+          if (profile['business_name'] != null &&
+              profile['trade'] != null &&
               profile['consented'] == true) {
             setState(() => _stage = _RouteStage.home);
             _deliverShared();
             return;
           }
-          _authStep = profile['business_name'] != null && profile['trade'] != null
-              ? AuthStep.privacy : AuthStep.business;
+          _authStep =
+              profile['business_name'] != null && profile['trade'] != null
+              ? AuthStep.privacy
+              : AuthStep.business;
         } catch (_) {
           await AuthSessionStore.instance.clear();
         }

@@ -12,7 +12,7 @@ professional quotation or invoice that the artisan shares from his own WhatsApp.
 - Authentication is owned by FastAPI and PostgreSQL. Do not add Neon Auth.
 
 ## MVP scope
-- One phone OTP flow for sign-up and login; optional verified email
+- Email or phone OTP for sign-up and login; phone is optional for email sign-up
 - Home capture actions: Talk, Snap, Type and Screenshot; My quotes arrives in Step 5
 - Voice, text, photo and screenshot input
 - Sharing into the app from WhatsApp
@@ -52,7 +52,7 @@ bot, admin dashboard. Do not add them, not even as stubs.
 - The UI follows `docs/DESIGN.md` and `docs/design/screens/`.
 
 ## Step 6 authentication
-- FastAPI sends six-digit email codes through Gmail SMTP and phone codes through BulkSMS Nigeria when funded. Email or phone OTP can sign up and log in. Email is the first option while `PHONE_OTP_ENABLED=false`; `GET /auth/methods` hides unavailable methods. A fake sender is allowed only with `APP_ENV=development`; production startup requires at least one real sender and an auth secret. SMS also requires a spending budget.
+- FastAPI sends six-digit email codes through Gmail SMTP and phone codes through BulkSMS Nigeria when configured. Email or phone OTP can sign up and log in; email sign-up does not require a phone number. Email is the first option while `PHONE_OTP_ENABLED=false`; `GET /auth/methods` hides unavailable methods. A fake sender is allowed only with `APP_ENV=development`; production startup requires at least one real sender and an auth secret. SMS also requires a spending budget.
 - Phone and email codes are keyed hashes, expire in five minutes, allow three attempts, and are single-use. Sending another code waits 60 seconds; per-destination and IP limits apply. SMS sends also reserve a maximum per-message cost against a daily cap.
 - Access tokens expire in 15 minutes. A hashed refresh token rotates on use and expires after 30 days. Logout revokes the session. Flutter stores both tokens in secure storage and exposes session and profile through provider `ChangeNotifier`.
 - All protected routes use the signed-in artisan. Profile holds business name, trade, optional verified email, optional complete bank details, and a private logo.

@@ -82,14 +82,15 @@ class BulkSmsNigeriaSender:
             raise HTTPException(status_code=503, detail="SMS delivery is unavailable")
         payload = json.dumps({
             "to": phone, "from": sender, "body": f"Your Artisan Quote code is {code}. It expires in 5 minutes.",
-            "gateway": "otp", "api_token": key,
+            "gateway": "otp",
         }).encode()
         request = UrlRequest("https://www.bulksmsnigeria.com/api/v2/sms", data=payload,
-                             headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+                             headers={"Content-Type": "application/json", "Accept": "application/json",
+                                      "Authorization": f"Bearer {key}"}, method="POST")
         try:
             with urlopen(request, timeout=10) as response:
                 result = json.load(response)
-            if result.get("data", {}).get("status") != "success":
+            if result.get("status") != "success":
                 raise ValueError("SMS rejected")
         except Exception:
             raise HTTPException(status_code=503, detail="SMS delivery is unavailable") from None
