@@ -305,12 +305,12 @@ class _AuthScreensState extends State<AuthScreens> {
                           AuthStep.privacy => _savePrivacy,
                         },
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.bright,
-                    foregroundColor: AppColors.deep,
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: AppColors.paper,
                     shape: const StadiumBorder(),
                   ),
                   child: _busy
-                      ? const CircularProgressIndicator(color: AppColors.deep)
+                      ? const CircularProgressIndicator(color: AppColors.paper)
                       : Text(
                           switch (_step) {
                             AuthStep.phone => 'Send code',
@@ -535,10 +535,10 @@ class _AuthScreensState extends State<AuthScreens> {
               label: Text(work),
               selected: _trade == work,
               onSelected: (_) => setState(() => _trade = work),
-              selectedColor: AppColors.bright,
+              selectedColor: AppColors.primary,
               backgroundColor: AppColors.deep,
               labelStyle: TextStyle(
-                color: _trade == work ? AppColors.deep : AppColors.paper,
+                color: AppColors.paper,
               ),
               side: const BorderSide(color: AppColors.outlineOnDeep),
             ),
@@ -618,15 +618,17 @@ class _AuthScreensState extends State<AuthScreens> {
             label: const Text('Delete after 30 days'),
             selected: !_keepMedia,
             onSelected: (_) => setState(() => _keepMedia = false),
-            selectedColor: AppColors.bright,
+            selectedColor: AppColors.primary,
             backgroundColor: AppColors.surface,
+            labelStyle: const TextStyle(color: AppColors.paper),
           ),
           ChoiceChip(
             label: const Text('Keep until I delete'),
             selected: _keepMedia,
             onSelected: (_) => setState(() => _keepMedia = true),
-            selectedColor: AppColors.bright,
+            selectedColor: AppColors.primary,
             backgroundColor: AppColors.surface,
+            labelStyle: const TextStyle(color: AppColors.paper),
           ),
         ],
       ),
@@ -798,6 +800,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             TextButton(
                               onPressed: _load,
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.paper,
+                              ),
                               child: const Text('Retry'),
                             ),
                           ],
@@ -877,6 +882,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       }
                                     }
                                   },
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.paper,
+                            ),
                             child: const Text('Verify email'),
                           ),
                           const SizedBox(height: 20),
@@ -909,6 +917,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           const SizedBox(height: 12),
                           OutlinedButton.icon(
                             onPressed: _busy ? null : _chooseLogo,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.paper,
+                              side: const BorderSide(
+                                color: AppColors.mutedOnDeep,
+                              ),
+                            ),
                             icon: const Icon(Icons.image_outlined),
                             label: Text(_hasLogo ? 'Change logo' : 'Add logo'),
                           ),
@@ -920,6 +934,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       Navigator.pop(context);
                                       await widget.onLogout!();
                                     },
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.paper,
+                              ),
                               child: const Text('Log out'),
                             ),
                           const SizedBox(height: 20),
@@ -940,16 +957,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 selected: !_keepMedia,
                                 onSelected: (_) =>
                                     setState(() => _keepMedia = false),
-                                selectedColor: AppColors.bright,
+                                selectedColor: AppColors.primary,
                                 backgroundColor: AppColors.surface,
+                                labelStyle: const TextStyle(color: AppColors.paper),
                               ),
                               ChoiceChip(
                                 label: const Text('Keep until I delete'),
                                 selected: _keepMedia,
                                 onSelected: (_) =>
                                     setState(() => _keepMedia = true),
-                                selectedColor: AppColors.bright,
+                                selectedColor: AppColors.primary,
                                 backgroundColor: AppColors.surface,
+                                labelStyle: const TextStyle(color: AppColors.paper),
                               ),
                             ],
                           ),
@@ -963,8 +982,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: FilledButton(
                       onPressed: _busy ? null : _save,
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.bright,
-                        foregroundColor: AppColors.deep,
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: AppColors.paper,
                       ),
                       child: const Text('Save business'),
                     ),

@@ -24,16 +24,16 @@ class AppButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final background = switch (style) {
-      AppButtonStyle.bright => AppColors.bright,
+      AppButtonStyle.bright => AppColors.primary,
       AppButtonStyle.paper => AppColors.paper,
       AppButtonStyle.outline => Colors.transparent,
       AppButtonStyle.outlineLight => Colors.transparent,
       AppButtonStyle.primary => AppColors.primary,
     };
-    final foreground =
-        style == AppButtonStyle.primary || style == AppButtonStyle.outline
-        ? AppColors.paper
-        : AppColors.deep;
+    final foreground = style == AppButtonStyle.paper ||
+            style == AppButtonStyle.outlineLight
+        ? AppColors.deep
+        : AppColors.paper;
     final textColor = style == AppButtonStyle.outlineLight
         ? AppColors.deep
         : foreground;

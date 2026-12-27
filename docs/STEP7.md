@@ -26,7 +26,7 @@ Neon's Free plan has a six-hour instant-restore history and no scheduled backups
 
 App name: **Artisan Quote**. Permanent application ID: `com.citycod.artisanquote`. The three onboarding photos and launcher icon are original project assets; the prior development photos were removed. Release signing uses ignored `app/android/key.properties` and `app/android/artisanquote-release.jks`. Back up both securely; losing the signing key prevents updates to installed APKs.
 
-For the next tester APK, sign in to Shorebird, run `shorebird init`, then from
+For the next tester APK, increase the build number in `app/pubspec.yaml`, sign in to Shorebird, then from
 `app/` build with:
 
 ```powershell
@@ -38,7 +38,9 @@ Distribute only the APK path printed by Shorebird; a separate Flutter build cann
 ## Update and OTP verification, 27 Dec 2026
 
 - `shorebird doctor`: no issues. Shorebird release `0.1.0+2` published successfully with Flutter 3.50.4 and the existing signing setup. The APK is at `app/build/app/outputs/flutter-apk/app-release.apk` (63.0 MB).
-- Android SDK `aapt` reports package `com.citycod.artisanquote`, version code 2, version name `0.1.0`, and label `Artisan Quote`. `apksigner verify --verbose` reports one signer and valid v2 signing.
+- Release `0.1.0+3` includes white labels on primary green actions and dark-screen choices. The signed APK installed over `0.1.0+2` on the emulator with data preserved, and the profile contrast was checked visually. Shorebird patch 2 was stable but the emulator returned no update, so the new APK was used.
+- For the prior `0.1.0+2` release, Android SDK `aapt` reported package `com.citycod.artisanquote`, version code 2, version name `0.1.0`, and label `Artisan Quote`. `apksigner verify --verbose` reported one signer and valid v2 signing. The emulator package reports version code 3 after installing the new signed APK.
+- Contrast fix checks: Flutter analysis reported `No issues found!`; the full suite passed 73 tests before the extra profile action assertions, and the updated auth suite passed 10 tests. The profile screen was visually checked on the emulator after installing version code 3.
 - Backend: `80 passed, 2 warnings`; Flutter: `No issues found!` and `70 tests passed`. The BulkSMS sender test uses the documented top-level `status` field and bearer token.
 - Phone OTP stays disabled until the account token and approved sender ID are saved in the server environment; the local `.env` has placeholders only. Email sign-up does not require a phone. A real SMS, an HTTPS APK download link, and real-phone checks remain.
 - Flutter 3.50.4 warns that existing `flutter_image_compress_common` and `flutter_tts` plugins apply the Kotlin Gradle Plugin; review their updates before a future Flutter upgrade.
