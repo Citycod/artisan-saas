@@ -3,7 +3,7 @@
 The Android application ID is `com.citycod.artisanquote`. Keep using the existing
 ignored `app/android/artisanquote-release.jks` and `app/android/key.properties`.
 Back up both privately. Never commit their contents. The current tester version is
-`0.1.0+5`; increase the build number before the next release. A `flutter build apk`
+`0.1.0+6`; increase the build number before the next release. A `flutter build apk`
 build is not Shorebird-enabled.
 
 ## One-time Shorebird setup
@@ -57,9 +57,9 @@ Put the published APK at an HTTPS download URL, then set these on the Render web
 service and select **Save and deploy**:
 
 ```text
-APP_LATEST_VERSION=0.1.0+5
+APP_LATEST_VERSION=0.1.0+6
 APP_MINIMUM_VERSION=0.1.0+2
-APP_APK_URL=https://<your-real-apk-download-link>
+APP_APK_URL=https://github.com/Citycod/artisanpage/releases/download/v0.1.0-build6/app-release.apk
 ```
 
 Until all three values are valid, `GET /app-version` returns 503 and the app

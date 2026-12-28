@@ -35,6 +35,10 @@ shorebird release android --artifact apk --dart-define=API_BASE_URL=https://arti
 
 Distribute only the APK path printed by Shorebird; a separate Flutter build cannot receive its patches. See `docs/RELEASING.md` for signing, version values and patch commands. Transfer it privately to an Android phone, allow installation from that source when prompted, then open Artisan Quote. Check sign-in, consent, recording, image picking, background stop, quote correction, PDF sharing to WhatsApp, and sharing audio or images back into the app. Check source review and deletion. These phone checks remain open.
 
+## Tester download, 28 Dec 2026
+
+The signed tester release is `0.1.0+6`. Its APK is published as a GitHub prerelease asset at `https://github.com/Citycod/artisanpage/releases/download/v0.1.0-build6/app-release.apk`, and the landing page points to it. Android reports package `com.citycod.artisanquote`, version code 6, and one valid signer. Real-phone validation remains pending.
+
 ## Update and OTP verification, 27 Dec 2026
 
 - `shorebird doctor`: no issues. Shorebird release `0.1.0+2` published successfully with Flutter 3.50.4 and the existing signing setup. The APK is at `app/build/app/outputs/flutter-apk/app-release.apk` (63.0 MB).
