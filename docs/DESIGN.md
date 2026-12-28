@@ -48,6 +48,11 @@ Test ẹ ọ ṣ ị ụ ɗ with tone marks and ₦.
 - Quotes look like receipts: dashed dividers, torn zigzag bottom edge.
 - Text must survive 1.3x system font size.
 
+## Quotation and invoice PDF
+- Use the attached `docs/design/screens/quotation-v2.png` as the A4 reference for both document types. This replaces the earlier A5 invoice template.
+- Align header, customer/project block, item table, amount in words, payment block and footer to the same page margins. Keep the totals in the right-hand column.
+- Bold item names and amounts. Show customer address, project title and item detail only when saved. Keep Materials and finish as its own optional block. Never copy the reference image's sample values.
+
 ## Motion
 - Idle: sound bars breathe (2.8 s), two rings expand, the circle wobbles.
 - Recording: bars follow the real microphone level.

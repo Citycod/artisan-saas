@@ -10,6 +10,9 @@ def revision_context(draft: ExtractedDraft) -> dict:
     """Only quote facts needed to identify a change; never include contact data."""
     result = calculate(draft)
     return {
+        "customer_name": draft.customer_name,
+        "customer_address": draft.customer_address,
+        "project_title": draft.project_title,
         "items": [{"index": index, **item.model_dump(mode="json")}
                   for index, item in enumerate(draft.items)],
         "workmanship": draft.workmanship,
@@ -23,7 +26,8 @@ def revision_context(draft: ExtractedDraft) -> dict:
 def diff_drafts(base: ExtractedDraft, revised: ExtractedDraft) -> list[dict]:
     """Compute the entire review diff against the immutable quote version."""
     old, new = base.model_dump(mode="json"), revised.model_dump(mode="json")
-    fields = ("customer_name", "workmanship", "transport", "stated_total",
+    fields = ("customer_name", "customer_address", "project_title",
+              "workmanship", "transport", "stated_total",
               "materials_and_finish", "items")
     changes = []
     for field in fields:
@@ -34,7 +38,7 @@ def diff_drafts(base: ExtractedDraft, revised: ExtractedDraft) -> list[dict]:
                 if before is None or after is None:
                     changes.append({"field": f"items.{index}", "old": before, "new": after})
                 else:
-                    for name in ("description", "quantity", "unit", "unit_price", "amount"):
+                    for name in ("description", "detail", "quantity", "unit", "unit_price", "amount"):
                         if before[name] != after[name]:
                             changes.append({"field": f"items.{index}.{name}",
                                             "old": before[name], "new": after[name]})
@@ -54,10 +58,11 @@ def apply_revision(base: ExtractedDraft, instruction: RevisionInstruction, *,
 
     parts = field.split(".")
     target = data
-    if len(parts) == 1 and parts[0] in {"customer_name", "workmanship", "transport", "stated_total"}:
+    if len(parts) == 1 and parts[0] in {"customer_name", "customer_address", "project_title",
+                                         "workmanship", "transport", "stated_total"}:
         name = parts[0]
     elif len(parts) == 3 and parts[0] == "items" and parts[1].isdigit() and parts[2] in {
-        "description", "quantity", "unit_price", "amount"
+        "description", "detail", "quantity", "unit_price", "amount"
     } and int(parts[1]) < len(data["items"]):
         target = data["items"][int(parts[1])]
         name = parts[2]
@@ -65,17 +70,18 @@ def apply_revision(base: ExtractedDraft, instruction: RevisionInstruction, *,
         data["unclear"].append("the field to change")
         return ExtractedDraft.model_validate(data), []
 
-    if instruction.remove and name in {"workmanship", "transport"}:
+    removable = {"workmanship", "transport", "customer_address", "project_title", "detail"}
+    if instruction.remove and name in removable:
         replacement = None
     elif instruction.use_calculated_total and name == "stated_total":
         replacement = calculate(base).total
-    elif name in {"customer_name", "description"}:
+    elif name in {"customer_name", "customer_address", "project_title", "description", "detail"}:
         replacement = instruction.new_text.strip() if instruction.new_text else None
     elif name == "quantity":
         replacement = Decimal(instruction.new_number) if instruction.new_number is not None else None
     else:
         replacement = instruction.new_number
-    if (replacement is None and not (instruction.remove and name in {"workmanship", "transport"})) or (
+    if (replacement is None and not (instruction.remove and name in removable)) or (
         isinstance(replacement, (int, Decimal)) and replacement <= 0
     ):
         data["unclear"].append("the new value")

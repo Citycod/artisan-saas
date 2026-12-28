@@ -62,6 +62,8 @@ class DraftPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     customer_name: str | None = None
+    customer_address: str | None = None
+    project_title: str | None = None
     items: list[LineItem] | None = None
     workmanship: StrictInt | None = None
     transport: StrictInt | None = None
@@ -217,6 +219,8 @@ async def patch_draft(draft_id: str, request: Request, session: Session = Depend
 def quote_view(session: Session, quote: Quote) -> dict:
     customer = session.get(Customer, quote.customer_id)
     versions = session.scalars(select(QuoteVersion).where(QuoteVersion.quote_id == quote.id).order_by(QuoteVersion.version_number)).all()
+    current_fields = next((version.payload for version in versions
+                           if version.id == quote.current_version_id), {})
     def fields_with_totals(version: QuoteVersion) -> dict:
         fields = version.payload.copy()
         calculated = calculate(ExtractedDraft.model_validate(fields))
@@ -235,7 +239,10 @@ def quote_view(session: Session, quote: Quote) -> dict:
         previous = version
     return {
         "id": quote.id, "number": quote.quote_number, "status": quote.status,
-        "customer_name": customer.name, "current_version_id": quote.current_version_id,
+        "customer_name": current_fields.get("customer_name") or customer.name,
+        "customer_address": current_fields.get("customer_address"),
+        "project_title": current_fields.get("project_title"),
+        "current_version_id": quote.current_version_id,
         "created_at": quote.created_at.isoformat(),
         "versions": history,
     }
@@ -258,7 +265,8 @@ def confirm_quote(request: ConfirmRequest, session: Session = Depends(get_sessio
     if not result.ready or result.total is None:
         raise HTTPException(status_code=409, detail="Answer draft questions first")
     number = next_quote_number(session, artisan_id)
-    customer = Customer(artisan_id=artisan_id, name=result.customer_name)
+    customer = Customer(artisan_id=artisan_id, name=result.customer_name,
+                        address=result.customer_address)
     session.add(customer)
     session.flush()
     quote = Quote(artisan_id=artisan_id, customer_id=customer.id, quote_number=number)
@@ -479,6 +487,9 @@ def confirm_revision(quote_id: str, draft_id: str, session: Session = Depends(ge
     session.flush()
     quote.current_version_id = version.id
     quote.status = "ready"
+    customer = session.get(Customer, quote.customer_id)
+    customer.name = result.customer_name
+    customer.address = result.customer_address
     draft.confirmed_at = now()
     session.commit()
     return quote_view(session, quote)

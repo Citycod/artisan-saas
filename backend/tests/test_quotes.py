@@ -129,6 +129,41 @@ def test_patch_revision_recomputes_diff_from_base_and_confirms(setup):
     assert confirmed.json()["versions"][-1]["changes"] == patched["changes"]
 
 
+def test_optional_fields_revision_preserves_old_pdf(setup, test_session_factory):
+    client, fake = setup
+    fake.draft = {**BASE, "customer_address": "4 Maple Road, Kano",
+                  "project_title": "Office shelves",
+                  "items": [{**BASE["items"][0], "detail": "Oak trim"}]}
+    quote = client.post("/quotes", json={"draft_id": make_draft(client)["id"]}).json()
+    quote_id = quote["id"]
+    old_pdf = client.get(f"/quotes/{quote_id}/pdf")
+    assert "Oak trim" in PdfReader(BytesIO(old_pdf.content)).pages[0].extract_text()
+    fake.revision = RevisionInstruction(field="items.0.detail", new_number=None,
+                                        new_text="Pine trim", unclear=None)
+    revised = client.post(f"/quotes/{quote_id}/revisions", data={"text": "change trim to pine"}).json()
+    assert {"field": "items.0.detail", "old": "Oak trim", "new": "Pine trim"} in revised["changes"]
+    patched = client.patch(f"/drafts/{revised['id']}", json={
+        "customer_address": "9 Maple Road, Kano", "project_title": "Reception shelves"}).json()
+    assert {change["field"] for change in patched["changes"]} >= {
+        "customer_address", "project_title", "items.0.detail"}
+    confirmed = client.post(f"/quotes/{quote_id}/revisions/{revised['id']}/confirm")
+    assert confirmed.status_code == 200
+    body = confirmed.json()
+    assert body["customer_address"] == "9 Maple Road, Kano"
+    assert body["project_title"] == "Reception shelves"
+    old_version_id = body["versions"][0]["id"]
+    old_content = client.get(f"/quotes/{quote_id}/versions/{old_version_id}/pdf").content
+    new_content = client.get(f"/quotes/{quote_id}/pdf").content
+    old_text = PdfReader(BytesIO(old_content)).pages[0].extract_text()
+    new_text = PdfReader(BytesIO(new_content)).pages[0].extract_text()
+    assert "Oak trim" in old_text and "Pine trim" not in old_text
+    assert "Pine trim" in new_text and "9 Maple Road, Kano" in new_text
+    with next(test_session_factory()) as session:
+        from draft_api.tables import Customer
+        customer = session.scalar(select(Customer))
+        assert customer.address == "9 Maple Road, Kano"
+
+
 def test_quote_view_returns_backend_line_totals_for_each_version(setup):
     client, _ = setup
     quote = client.post("/quotes", json={"draft_id": make_draft(client)["id"]}).json()

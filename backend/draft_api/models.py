@@ -7,6 +7,7 @@ class LineItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     description: str | None
+    detail: str | None = Field(default=None, max_length=1000)
     quantity: Decimal | None
     unit: str | None
     unit_price: StrictInt | None
@@ -17,6 +18,8 @@ class ExtractedDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     customer_name: str | None
+    customer_address: str | None = Field(default=None, max_length=500)
+    project_title: str | None = Field(default=None, max_length=200)
     items: list[LineItem]
     workmanship: StrictInt | None
     transport: StrictInt | None

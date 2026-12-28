@@ -49,6 +49,7 @@ bot, admin dashboard. Do not add them, not even as stubs.
 - Recorded offers Hear am, Send am and Talk again. A failed upload keeps the source for retry.
 - A ready draft shows a result receipt using backend totals, then Check. Missing information opens the one-question screen first.
 - Quote view shows stored versions, invoice creation and PDF sharing. A quote is marked Sent only after the artisan confirms sending it.
+- Confirmed quotations and invoices use the A4 layout in `docs/design/screens/quotation-v2.png`. Address, project title and item detail are optional and stay with each version.
 - The UI follows `docs/DESIGN.md` and `docs/design/screens/`.
 
 ## Step 6 authentication

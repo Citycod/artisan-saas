@@ -470,8 +470,13 @@ class _QuoteScreenState extends State<QuoteScreen> {
                         ),
                         TextButton(
                           onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(builder: (_) => SourceListScreen(
-                              quoteId: quote.id, gateway: widget.gateway))),
+                            MaterialPageRoute<void>(
+                              builder: (_) => SourceListScreen(
+                                quoteId: quote.id,
+                                gateway: widget.gateway,
+                              ),
+                            ),
+                          ),
                           child: const Text('View uploaded inputs'),
                         ),
                         if (_message != null) _StateMessage(_message!),
@@ -526,7 +531,11 @@ class _QuoteScreenState extends State<QuoteScreen> {
 }
 
 class SourceListScreen extends StatefulWidget {
-  const SourceListScreen({super.key, required this.quoteId, required this.gateway});
+  const SourceListScreen({
+    super.key,
+    required this.quoteId,
+    required this.gateway,
+  });
   final String quoteId;
   final QuoteGateway gateway;
   @override
@@ -544,7 +553,10 @@ class _SourceListScreenState extends State<SourceListScreen> {
   }
 
   Future<void> _load() async {
-    setState(() { _sources = null; _error = false; });
+    setState(() {
+      _sources = null;
+      _error = false;
+    });
     try {
       final sources = await widget.gateway.sources(widget.quoteId);
       if (mounted) setState(() => _sources = sources);
@@ -554,13 +566,25 @@ class _SourceListScreenState extends State<SourceListScreen> {
   }
 
   Future<void> _delete(SourceData source) async {
-    final agreed = await showDialog<bool>(context: context, builder: (dialog) =>
-      AlertDialog(title: const Text('Delete this upload?'),
-        content: const Text('You will still have the quote, but this original input cannot be restored.'),
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Delete this upload?'),
+        content: const Text(
+          'You will still have the quote, but this original input cannot be restored.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Delete')),
-        ]));
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
     if (agreed != true) return;
     try {
       await widget.gateway.deleteSource(source.id);
@@ -568,7 +592,8 @@ class _SourceListScreenState extends State<SourceListScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not delete upload. Try again.')));
+          const SnackBar(content: Text('Could not delete upload. Try again.')),
+        );
       }
     }
   }
@@ -577,27 +602,55 @@ class _SourceListScreenState extends State<SourceListScreen> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.mint,
     appBar: AppBar(title: const Text('Uploaded inputs')),
-    body: _error ? _StateMessage('Could not load uploads.', onRetry: _load)
-      : _sources == null ? const Center(child: CircularProgressIndicator())
-      : _sources!.isEmpty ? const Center(child: Text('No uploaded voice notes or images saved.'))
-      : ListView(padding: const EdgeInsets.all(20), children: [
-          for (final source in _sources!) Card(child: ListTile(
-            leading: Icon(source.isImage ? Icons.image_outlined : Icons.mic_none_rounded),
-            title: Text(source.isImage ? 'Image' : 'Voice note'),
-            subtitle: Text(source.deleteAfter == null ? 'Kept until you delete it'
-                : 'Deletes ${quoteDate(source.deleteAfter!)}'),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => SourcePreviewScreen(sourceId: source.id,
-                gateway: widget.gateway))),
-            trailing: IconButton(icon: const Icon(Icons.delete_outline),
-              tooltip: 'Delete upload', onPressed: () => _delete(source)),
-          )),
-        ]),
+    body: _error
+        ? _StateMessage('Could not load uploads.', onRetry: _load)
+        : _sources == null
+        ? const Center(child: CircularProgressIndicator())
+        : _sources!.isEmpty
+        ? const Center(child: Text('No uploaded voice notes or images saved.'))
+        : ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              for (final source in _sources!)
+                Card(
+                  child: ListTile(
+                    leading: Icon(
+                      source.isImage
+                          ? Icons.image_outlined
+                          : Icons.mic_none_rounded,
+                    ),
+                    title: Text(source.isImage ? 'Image' : 'Voice note'),
+                    subtitle: Text(
+                      source.deleteAfter == null
+                          ? 'Kept until you delete it'
+                          : 'Deletes ${quoteDate(source.deleteAfter!)}',
+                    ),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SourcePreviewScreen(
+                          sourceId: source.id,
+                          gateway: widget.gateway,
+                        ),
+                      ),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      tooltip: 'Delete upload',
+                      onPressed: () => _delete(source),
+                    ),
+                  ),
+                ),
+            ],
+          ),
   );
 }
 
 class SourcePreviewScreen extends StatefulWidget {
-  const SourcePreviewScreen({super.key, required this.sourceId, required this.gateway});
+  const SourcePreviewScreen({
+    super.key,
+    required this.sourceId,
+    required this.gateway,
+  });
   final String sourceId;
   final QuoteGateway gateway;
   @override
@@ -621,12 +674,22 @@ class _SourcePreviewScreenState extends State<SourcePreviewScreen> {
   }
 
   Future<void> _load() async {
-    setState(() { _error = false; _bytes = null; });
+    setState(() {
+      _error = false;
+      _bytes = null;
+    });
     try {
       final source = await widget.gateway.source(widget.sourceId);
-      final response = await http.get(Uri.parse(source.url)).timeout(const Duration(seconds: 30));
+      final response = await http
+          .get(Uri.parse(source.url))
+          .timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) throw const QuoteFailure();
-      if (mounted) setState(() { _source = source; _bytes = response.bodyBytes; });
+      if (mounted) {
+        setState(() {
+          _source = source;
+          _bytes = response.bodyBytes;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = true);
     }
@@ -644,7 +707,8 @@ class _SourcePreviewScreenState extends State<SourcePreviewScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not play voice note.')));
+          const SnackBar(content: Text('Could not play voice note.')),
+        );
       }
     }
   }
@@ -658,14 +722,29 @@ class _SourcePreviewScreenState extends State<SourcePreviewScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.mint,
-    appBar: AppBar(title: Text(_source?.isImage == true ? 'Image' : 'Voice note')),
-    body: _error ? _StateMessage('Could not load this upload.', onRetry: _load)
-      : _bytes == null ? const Center(child: CircularProgressIndicator())
-      : Center(child: Padding(padding: const EdgeInsets.all(20), child:
-          _source!.isImage ? Image.memory(_bytes!, fit: BoxFit.contain)
-          : FilledButton.icon(onPressed: _toggle,
-              icon: Icon(_playing ? Icons.stop_rounded : Icons.play_arrow_rounded),
-              label: Text(_playing ? 'Stop' : 'Hear am')))),
+    appBar: AppBar(
+      title: Text(_source?.isImage == true ? 'Image' : 'Voice note'),
+    ),
+    body: _error
+        ? _StateMessage('Could not load this upload.', onRetry: _load)
+        : _bytes == null
+        ? const Center(child: CircularProgressIndicator())
+        : Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: _source!.isImage
+                  ? Image.memory(_bytes!, fit: BoxFit.contain)
+                  : FilledButton.icon(
+                      onPressed: _toggle,
+                      icon: Icon(
+                        _playing
+                            ? Icons.stop_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+                      label: Text(_playing ? 'Stop' : 'Hear am'),
+                    ),
+            ),
+          ),
   );
 }
 
@@ -691,11 +770,40 @@ class _QuoteReceipt extends StatelessWidget {
             color: AppColors.ink,
           ),
         ),
+        if (version.customerAddress?.isNotEmpty == true)
+          Text(
+            version.customerAddress!,
+            style: AppTheme.text(14, color: AppColors.muted),
+          ),
+        if (version.projectTitle?.isNotEmpty == true) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Project: ${version.projectTitle}',
+            style: AppTheme.text(
+              15,
+              weight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+        ],
         const Divider(color: AppColors.line),
         for (final item in version.items)
-          _AmountRow(
-            item.description ?? 'Item',
-            money(item.lineTotal ?? item.amount),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _AmountRow(
+                item.description ?? 'Item',
+                money(item.lineTotal ?? item.amount),
+              ),
+              if (item.detail?.isNotEmpty == true)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    item.detail!,
+                    style: AppTheme.text(13, color: AppColors.muted),
+                  ),
+                ),
+            ],
           ),
         if (version.workmanship != null)
           _AmountRow('Workmanship', money(version.workmanship)),

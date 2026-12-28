@@ -151,6 +151,45 @@ Future<void> shot(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets('Check edits address, project title and item detail', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    await tester.pumpWidget(
+      host(CheckScreen(draft: draft(), gateway: gateway, device: FakeDevice())),
+    );
+    await tester.ensureVisible(find.text('Customer address'));
+    await tester.tap(find.text('Customer address'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '18 Cedar Lane, Enugu');
+    await tester.ensureVisible(find.text('Save change'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save change'));
+    await tester.pumpAndSettle();
+    expect(gateway.lastPatch?['customer_address'], '18 Cedar Lane, Enugu');
+    await tester.ensureVisible(find.text('Project title'));
+    await tester.tap(find.text('Project title'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Study room furniture');
+    await tester.ensureVisible(find.text('Save change'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save change'));
+    await tester.pumpAndSettle();
+    expect(gateway.lastPatch?['project_title'], 'Study room furniture');
+    await tester.ensureVisible(find.text('Cabinet'));
+    await tester.tap(find.text('Cabinet'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Item detail (optional)'),
+      'Oak veneer with smooth corners',
+    );
+    await tester.ensureVisible(find.text('Save change'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save change'));
+    await tester.pumpAndSettle();
+    final items = gateway.lastPatch?['items'] as List;
+    expect(items.single['detail'], 'Oak veneer with smooth corners');
+  });
   setUpAll(() async {
     final fonts = FontLoader('Manrope')
       ..addFont(rootBundle.load('assets/fonts/Manrope.ttf'));
@@ -563,6 +602,8 @@ void main() {
     );
     await tester.tap(find.text('Fill am myself'));
     await advance(tester);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -260));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Materials and finish'));
     await advance(tester);
     await tester.enterText(find.byType(TextField).last, 'Oak finish');
@@ -710,17 +751,18 @@ void main() {
     await shot(tester, 'home-result');
     await capture('type', TypeScreen(gateway: gateway, device: device));
     await capture('snap', SnapScreen(gateway: gateway, device: device));
+    final suggestedDraft = draft(
+      suggestions: const [
+        DraftQuestion(
+          field: 'items',
+          message: 'You can break down the lump sum.',
+        ),
+      ],
+    );
     await capture(
       'check',
       CheckScreen(
-        draft: draft(
-          suggestions: const [
-            DraftQuestion(
-              field: 'items',
-              message: 'You can break down the lump sum.',
-            ),
-          ],
-        ),
+        draft: suggestedDraft,
         gateway: gateway,
         device: device,
       ),
@@ -728,13 +770,14 @@ void main() {
     await tester.tap(find.text('Cabinet'));
     await advance(tester);
     await shot(tester, 'fix-line');
-    await tester.tapAt(const Offset(5, 100));
-    await advance(tester);
-    await tester.scrollUntilVisible(
-      find.text('You can break down the lump sum.'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    await capture('check-suggestions', CheckScreen(
+      key: const ValueKey('suggestions-capture'),
+      draft: suggestedDraft, gateway: gateway, device: device,
+    ));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
     await shot(tester, 'check-suggestions');
     await capture(
       'missing',

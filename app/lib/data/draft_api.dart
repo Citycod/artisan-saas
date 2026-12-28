@@ -37,6 +37,7 @@ class DraftChange {
 class DraftItem {
   const DraftItem({
     required this.description,
+    this.detail,
     required this.quantity,
     required this.unit,
     required this.unitPrice,
@@ -44,6 +45,7 @@ class DraftItem {
     this.lineTotal,
   });
   final String? description;
+  final String? detail;
   final String? quantity;
   final String? unit;
   final int? unitPrice;
@@ -52,6 +54,7 @@ class DraftItem {
 
   factory DraftItem.fromJson(Map<String, dynamic> json) => DraftItem(
     description: json['description'] as String?,
+    detail: json['detail'] as String?,
     quantity: json['quantity']?.toString(),
     unit: json['unit'] as String?,
     unitPrice: json['unit_price'] as int?,
@@ -61,6 +64,7 @@ class DraftItem {
 
   Map<String, dynamic> toJson() => {
     'description': description,
+    'detail': detail,
     'quantity': quantity,
     'unit': unit,
     'unit_price': unitPrice,
@@ -72,6 +76,8 @@ class DraftData {
   const DraftData({
     required this.id,
     required this.customerName,
+    this.customerAddress,
+    this.projectTitle,
     required this.items,
     required this.workmanship,
     required this.transport,
@@ -88,6 +94,8 @@ class DraftData {
 
   final String id;
   final String? customerName;
+  final String? customerAddress;
+  final String? projectTitle;
   final List<DraftItem> items;
   final int? workmanship;
   final int? transport;
@@ -104,6 +112,8 @@ class DraftData {
   factory DraftData.fromJson(Map<String, dynamic> json) => DraftData(
     id: json['id'] as String,
     customerName: json['customer_name'] as String?,
+    customerAddress: json['customer_address'] as String?,
+    projectTitle: json['project_title'] as String?,
     items: (json['items'] as List)
         .map((e) => DraftItem.fromJson(e as Map<String, dynamic>))
         .toList(),

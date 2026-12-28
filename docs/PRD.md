@@ -80,9 +80,9 @@ Authentication runs in FastAPI with Neon PostgreSQL, without Neon Auth. Email OT
 | Record | Key fields |
 | --- | --- |
 | Artisan | email or phone sign-in, business name, trade, optional logo and bank details, plan; a phone number is not required for email sign-up |
-| Customer | name, phone, artisan |
+| Customer | name, optional address and phone, artisan |
 | Quote | number, customer, status, current version |
-| Quote version | line items, workmanship, transport, notes, total |
+| Quote version | optional project title and per-item detail, line items, workmanship, transport, notes, total; optional customer address is snapshotted in version data |
 | Source file | type, file link, transcript |
 | Progress update | quote, photo, note, date |
 

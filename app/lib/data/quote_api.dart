@@ -44,6 +44,8 @@ class QuoteVersion {
       .toList();
   int? get workmanship => fields['workmanship'] as int?;
   int? get transport => fields['transport'] as int?;
+  String? get customerAddress => fields['customer_address'] as String?;
+  String? get projectTitle => fields['project_title'] as String?;
   List<String> get materialsAndFinish =>
       (fields['materials_and_finish'] as List).cast<String>();
 }
@@ -93,8 +95,13 @@ class InvoiceData {
 }
 
 class SourceData {
-  const SourceData({required this.id, required this.type, required this.url,
-    required this.createdAt, required this.deleteAfter});
+  const SourceData({
+    required this.id,
+    required this.type,
+    required this.url,
+    required this.createdAt,
+    required this.deleteAfter,
+  });
   final String id;
   final String type;
   final String url;
@@ -102,11 +109,13 @@ class SourceData {
   final DateTime? deleteAfter;
   bool get isImage => type.startsWith('image/');
   factory SourceData.fromJson(Map<String, dynamic> json) => SourceData(
-    id: json['id'] as String, type: json['type'] as String,
+    id: json['id'] as String,
+    type: json['type'] as String,
     url: json['url'] as String,
     createdAt: DateTime.parse(json['created_at'] as String),
-    deleteAfter: json['delete_after'] == null ? null :
-      DateTime.parse(json['delete_after'] as String),
+    deleteAfter: json['delete_after'] == null
+        ? null
+        : DateTime.parse(json['delete_after'] as String),
   );
 }
 
@@ -123,7 +132,8 @@ abstract class QuoteGateway {
   Future<List<int>> quotePdf(String id, {String? versionId});
   Future<List<int>> invoicePdf(String pdfUrl);
   Future<String> reportWrongQuote(String id, String input, String correction);
-  Future<List<SourceData>> sources(String quoteId) => throw const QuoteFailure();
+  Future<List<SourceData>> sources(String quoteId) =>
+      throw const QuoteFailure();
   Future<SourceData> source(String id) => throw const QuoteFailure();
   Future<void> deleteSource(String id) => throw const QuoteFailure();
 }
@@ -287,8 +297,10 @@ class HttpQuoteGateway implements QuoteGateway {
 
   @override
   Future<List<SourceData>> sources(String quoteId) async =>
-      ((await _json(http.Request('GET', _uri('/quotes/$quoteId/sources')))) as List)
-          .map((e) => SourceData.fromJson(e as Map<String, dynamic>)).toList();
+      ((await _json(http.Request('GET', _uri('/quotes/$quoteId/sources'))))
+              as List)
+          .map((e) => SourceData.fromJson(e as Map<String, dynamic>))
+          .toList();
   @override
   Future<SourceData> source(String id) async =>
       SourceData.fromJson(await _object('GET', '/sources/$id'));

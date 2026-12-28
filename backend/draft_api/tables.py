@@ -124,6 +124,7 @@ class Customer(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     artisan_id: Mapped[str] = mapped_column(ForeignKey("artisans.id"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    address: Mapped[str | None] = mapped_column(String(500))
     phone: Mapped[str | None] = mapped_column(String(32))
 
 

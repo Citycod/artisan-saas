@@ -59,6 +59,47 @@ def test_total_and_400k(client):
     assert result["questions"] == []
     assert result["workmanship"] == 400_000
     assert result["items"][0]["line_total"] == 2_000_000
+    assert result["customer_address"] is None
+    assert result["project_title"] is None
+    assert result["items"][0]["detail"] is None
+
+
+def test_optional_document_fields_survive_edit_confirm_and_pdf(client):
+    http, fake = client
+    fake.result = draft(customer_address="21 Cedar Road, Enugu",
+                        project_title="Bookshop shelving",
+                        items=[{"description": "Shelving", "detail": "Oak veneer and steel brackets",
+                                "quantity": 2, "unit": "set", "unit_price": 1_000_000,
+                                "amount": None}])
+    created = post(http, text="Two shelving sets for the bookshop").json()
+    assert created["customer_address"] == "21 Cedar Road, Enugu"
+    assert created["project_title"] == "Bookshop shelving"
+    assert created["items"][0]["detail"] == "Oak veneer and steel brackets"
+    changed = http.patch(f"/drafts/{created['id']}", json={
+        "project_title": "Reading room shelving",
+        "items": [{**created["items"][0], "detail": "Oak veneer; matte finish"}],
+    })
+    # line_total is a response-only computed field, not a stored correction.
+    assert changed.status_code == 400
+    changed = http.patch(f"/drafts/{created['id']}", json={
+        "project_title": "Reading room shelving",
+        "items": [{key: value for key, value in created["items"][0].items()
+                   if key != "line_total"} | {"detail": "Oak veneer; matte finish"}],
+    })
+    assert changed.status_code == 200
+    quote = http.post("/quotes", json={"draft_id": created["id"]})
+    assert quote.status_code == 200
+    fields = quote.json()["versions"][0]["fields"]
+    assert fields["customer_address"] == "21 Cedar Road, Enugu"
+    assert fields["project_title"] == "Reading room shelving"
+    assert fields["items"][0]["detail"] == "Oak veneer; matte finish"
+    pdf = http.get(f"/quotes/{quote.json()['id']}/pdf")
+    assert pdf.status_code == 200
+    from io import BytesIO
+    from pypdf import PdfReader
+    text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+    for phrase in ("21 Cedar Road, Enugu", "Reading room shelving", "Oak veneer; matte finish"):
+        assert phrase in text
 
 
 def test_line_total_is_response_only_and_tracks_patch(client):

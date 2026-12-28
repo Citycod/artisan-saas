@@ -320,6 +320,36 @@ class _CheckScreenState extends State<CheckScreen>
                         (v) async => {'customer_name': v},
                       ),
                     ),
+                    _EditableRow(
+                      label: 'Customer address',
+                      stacked: true,
+                      value: _draft.customerAddress?.isNotEmpty == true
+                          ? _draft.customerAddress!
+                          : 'Add address',
+                      onTap: () => _edit(
+                        'Customer address',
+                        _draft.customerAddress ?? '',
+                        (v) async => {
+                          'customer_address': v.trim().isEmpty
+                              ? null
+                              : v.trim(),
+                        },
+                      ),
+                    ),
+                    _EditableRow(
+                      label: 'Project title',
+                      stacked: true,
+                      value: _draft.projectTitle?.isNotEmpty == true
+                          ? _draft.projectTitle!
+                          : 'Add project title',
+                      onTap: () => _edit(
+                        'Project title',
+                        _draft.projectTitle ?? '',
+                        (v) async => {
+                          'project_title': v.trim().isEmpty ? null : v.trim(),
+                        },
+                      ),
+                    ),
                     ..._draft.items.asMap().entries.map(
                       (entry) => _EditableRow(
                         label:
@@ -327,10 +357,13 @@ class _CheckScreenState extends State<CheckScreen>
                         value: money(
                           entry.value.lineTotal ?? entry.value.amount,
                         ),
-                        subtitle: entry.value.quantity == null
-                            ? null
-                            : '${entry.value.quantity} ${entry.value.unit ?? ''}'
-                                  .trim(),
+                        subtitle: [
+                          if (entry.value.quantity != null)
+                            '${entry.value.quantity} ${entry.value.unit ?? ''}'
+                                .trim(),
+                          if (entry.value.detail?.isNotEmpty == true)
+                            entry.value.detail!,
+                        ].join(' · '),
                         onTap: () => _editItem(entry.key),
                       ),
                     ),
@@ -720,6 +753,8 @@ class _MissingScreenState extends State<MissingScreen>
           for (final (field, label) in [
             ('item', 'Job item'),
             ('customer_name', 'Customer name'),
+            ('customer_address', 'Customer address'),
+            ('project_title', 'Project title'),
             ('workmanship', 'Workmanship'),
             ('transport', 'Transport'),
             ('materials_and_finish', 'Materials and finish'),
@@ -795,6 +830,8 @@ class _MissingScreenState extends State<MissingScreen>
       }
       patch['items'] = items.map((e) => e.toJson()).toList();
     } else if (field == 'customer_name' ||
+        field == 'customer_address' ||
+        field == 'project_title' ||
         field == 'workmanship' ||
         field == 'transport' ||
         field == 'materials_and_finish') {
@@ -1208,39 +1245,49 @@ class _EditSheetState extends State<_EditSheet> {
       20,
       MediaQuery.viewInsetsOf(context).bottom + 24,
     ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          widget.title,
-          style: AppTheme.text(
-            23,
-            weight: FontWeight.w800,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _controller,
-          keyboardType: widget.keyboard,
-          autofocus: true,
-          style: AppTheme.text(17, color: AppColors.ink),
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
-        if (_error != null)
-          Text(_error!, style: AppTheme.text(14, color: AppColors.danger)),
-        const SizedBox(height: 18),
-        AppButton(label: AppCopy.saveChange, onPressed: _save),
-        if (widget.moneyField)
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(''),
-            child: Text(
-              'Remove charge',
-              style: AppTheme.text(15, color: AppColors.danger),
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.title,
+            style: AppTheme.text(
+              23,
+              weight: FontWeight.w800,
+              color: AppColors.ink,
             ),
           ),
-      ],
+          const SizedBox(height: 14),
+          TextField(
+            controller: _controller,
+            keyboardType: widget.title == 'Customer address'
+                ? TextInputType.multiline
+                : widget.keyboard,
+            maxLines: widget.title == 'Customer address' ? 3 : 1,
+            maxLength: widget.title == 'Customer address'
+                ? 500
+                : widget.title == 'Project title'
+                ? 200
+                : null,
+            autofocus: true,
+            style: AppTheme.text(17, color: AppColors.ink),
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+          ),
+          if (_error != null)
+            Text(_error!, style: AppTheme.text(14, color: AppColors.danger)),
+          const SizedBox(height: 18),
+          AppButton(label: AppCopy.saveChange, onPressed: _save),
+          if (widget.moneyField)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(''),
+              child: Text(
+                'Remove charge',
+                style: AppTheme.text(15, color: AppColors.danger),
+              ),
+            ),
+        ],
+      ),
     ),
   );
 }
@@ -1257,6 +1304,7 @@ class _ItemSheetState extends State<_ItemSheet> {
   late final _description = TextEditingController(
     text: widget.item.description,
   );
+  late final _detail = TextEditingController(text: widget.item.detail);
   late final _quantity = TextEditingController(text: widget.item.quantity);
   late final _unit = TextEditingController(text: widget.item.unit);
   late final _price = TextEditingController(
@@ -1292,6 +1340,7 @@ class _ItemSheetState extends State<_ItemSheet> {
           description: _description.text.trim().isEmpty
               ? null
               : _description.text.trim(),
+          detail: _detail.text.trim().isEmpty ? null : _detail.text.trim(),
           quantity: _quantity.text.trim().isEmpty
               ? null
               : _quantity.text.trim(),
@@ -1307,7 +1356,14 @@ class _ItemSheetState extends State<_ItemSheet> {
 
   @override
   void dispose() {
-    for (final c in [_description, _quantity, _unit, _price, _amount]) {
+    for (final c in [
+      _description,
+      _detail,
+      _quantity,
+      _unit,
+      _price,
+      _amount,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -1337,6 +1393,7 @@ class _ItemSheetState extends State<_ItemSheet> {
           const SizedBox(height: 12),
           for (final (label, controller, numeric) in [
             ('Description', _description, false),
+            ('Item detail (optional)', _detail, false),
             ('Quantity', _quantity, true),
             ('Unit', _unit, false),
             ('Unit price', _price, true),
@@ -1350,6 +1407,8 @@ class _ItemSheetState extends State<_ItemSheet> {
                 if (_error != null) setState(() => _error = null);
               },
               keyboardType: numeric ? TextInputType.number : TextInputType.text,
+              maxLines: controller == _detail ? 3 : 1,
+              maxLength: controller == _detail ? 1000 : null,
               style: AppTheme.text(16, color: AppColors.ink),
               decoration: InputDecoration(labelText: label),
             ),
