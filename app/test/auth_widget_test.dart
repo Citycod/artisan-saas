@@ -17,6 +17,8 @@ class FakeAuth extends AuthGateway {
   String? email;
   String? bank;
   bool emailLoginVerified = false;
+  String? password;
+  String? resetRequested;
   @override
   Future<void> sendCode(String phone) async => sent.add(phone);
   @override
@@ -52,6 +54,21 @@ class FakeAuth extends AuthGateway {
   }
 
   @override
+  Future<bool> loginWithPassword(String email, String password) async {
+    if (password != 'long password 123456') {
+      throw const AuthFailure('Email or password is incorrect.');
+    }
+    return true;
+  }
+
+  @override
+  Future<void> setPassword(String password) async => this.password = password;
+
+  @override
+  Future<void> requestPasswordReset(String email) async =>
+      resetRequested = email;
+
+  @override
   Future<void> verifyEmailCode(String email, String code) async {
     if (code != '654321') throw const AuthFailure('Wrong email code');
   }
@@ -85,6 +102,29 @@ class _NamedAuth extends FakeAuth {
   };
 }
 
+class _LegacyEmailAuth extends FakeAuth {
+  @override
+  Future<Map<String, dynamic>> profile() async => {
+    'business_name': 'Old Shop',
+    'trade': 'Tailor',
+    'consented': true,
+    'email_verified': true,
+    'has_password': false,
+  };
+}
+
+class _FlakyProfileAuth extends _NamedAuth {
+  int calls = 0;
+  @override
+  Future<Map<String, dynamic>> profile() async {
+    calls++;
+    if (calls == 1) {
+      throw const AuthFailure('Could not connect. Please try again.');
+    }
+    return super.profile();
+  }
+}
+
 class _NoUpdate implements AppVersionGateway {
   @override
   Future<AppUpdateNotice?> check() async => null;
@@ -95,6 +135,65 @@ class _NoUpdate implements AppVersionGateway {
 }
 
 void main() {
+  testWidgets('existing email account is asked to create a password once', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = AuthSessionStore.instance;
+    await store.clear();
+    await store.saveTokens({
+      'access_token': 'test-access',
+      'refresh_token': 'test-refresh',
+      'expires_in': 900,
+    });
+    addTearDown(store.clear);
+    final gateway = _LegacyEmailAuth();
+    await tester.pumpWidget(
+      ArtisanQuoteApp(
+        onboarded: true,
+        saveOnboarding: () async {},
+        requireAuth: true,
+        authGateway: gateway,
+        versionGateway: _NoUpdate(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump();
+    expect(find.text('Create a password'), findsOneWidget);
+  });
+  testWidgets('temporary profile failure offers retry without losing sign-in', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = AuthSessionStore.instance;
+    await store.clear();
+    await store.saveTokens({
+      'access_token': 'test-access',
+      'refresh_token': 'test-refresh',
+      'expires_in': 900,
+    });
+    addTearDown(store.clear);
+    final gateway = _FlakyProfileAuth();
+    await tester.pumpWidget(
+      ArtisanQuoteApp(
+        onboarded: true,
+        saveOnboarding: () async {},
+        requireAuth: true,
+        authGateway: gateway,
+        versionGateway: _NoUpdate(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump();
+    expect(find.text('Could not connect'), findsOneWidget);
+    expect(find.text('Welcome back'), findsNothing);
+    expect(store.refreshToken, 'test-refresh');
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(find.text('Uplix Tech Solutions'), findsOneWidget);
+    expect(gateway.calls, 2);
+  });
+
   testWidgets('signed-in Home uses the saved business name', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final store = AuthSessionStore.instance;
@@ -432,6 +531,10 @@ void main() {
         home: AuthScreens(gateway: gateway, onComplete: () => completed = true),
       ),
     );
+    await tester.tap(
+      find.text('Create account or set password for an existing account'),
+    );
+    await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'musa@example.com');
     await tester.tap(find.text('Send code'));
     await tester.pump();
@@ -440,6 +543,15 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pump();
     expect(gateway.emailLoginVerified, isTrue);
+    expect(find.text('Create a password'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField).first,
+      'long password 123456',
+    );
+    await tester.enterText(find.byType(TextField).last, 'long password 123456');
+    await tester.tap(find.text('Save password'));
+    await tester.pump();
+    expect(gateway.password, 'long password 123456');
     expect(find.text('Your business'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Musa Wood Works');
     await tester.tap(find.text('Carpenter'));
@@ -474,7 +586,40 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('Enter your email\naddress'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
+
+  testWidgets('returning user signs in with password without requesting code', (
+    tester,
+  ) async {
+    final gateway = FakeAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScreens(gateway: gateway, onComplete: () {}),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, 'musa@example.com');
+    await tester.enterText(find.byType(TextField).last, 'long password 123456');
+    await tester.tap(find.text('Sign in'));
+    await tester.pump();
+    expect(gateway.email, isNull);
+    expect(find.text('Your information'), findsOneWidget);
+  });
+
+  testWidgets('forgot password requests a link without a code', (tester) async {
+    final gateway = FakeAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScreens(gateway: gateway, onComplete: () {}),
+      ),
+    );
+    await tester.tap(find.text('Forgot password?'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, 'musa@example.com');
+    await tester.tap(find.text('Send reset link'));
+    await tester.pump();
+    expect(gateway.resetRequested, 'musa@example.com');
+    expect(gateway.email, isNull);
   });
 
   testWidgets('email-only service hides unavailable phone sign-in', (
@@ -486,7 +631,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Enter your email\naddress'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('Use phone instead'), findsNothing);
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:artisan_quote/data/auth_api.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -47,6 +48,72 @@ void main() {
     await store.load();
     expect(store.token, 'new-access');
     expect(store.refreshToken, 'new-refresh');
+    await store.clear();
+    client.close();
+  });
+
+  test('temporary refresh failure keeps saved tokens for retry', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = AuthSessionStore.instance;
+    await store.clear();
+    await store.saveTokens({
+      'access_token': 'old-access',
+      'refresh_token': 'old-refresh',
+      'expires_in': 1,
+    });
+    var calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      if (calls == 1) throw const SocketException('offline');
+      return http.Response(
+        jsonEncode({
+          'access_token': 'new-access',
+          'refresh_token': 'new-refresh',
+          'expires_in': 900,
+        }),
+        200,
+      );
+    });
+    await expectLater(
+      store.ensureFresh(Uri.parse('https://example.com'), client),
+      throwsA(
+        isA<AuthFailure>().having(
+          (failure) => failure.requiresSignIn,
+          'requiresSignIn',
+          false,
+        ),
+      ),
+    );
+    await store.load();
+    expect(store.refreshToken, 'old-refresh');
+    await store.ensureFresh(Uri.parse('https://example.com'), client);
+    expect(store.refreshToken, 'new-refresh');
+    expect(calls, 2);
+    await store.clear();
+    client.close();
+  });
+
+  test('rejected refresh clears the invalid session', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = AuthSessionStore.instance;
+    await store.clear();
+    await store.saveTokens({
+      'access_token': 'old-access',
+      'refresh_token': 'old-refresh',
+      'expires_in': 1,
+    });
+    final client = MockClient((request) async => http.Response('{}', 401));
+    await expectLater(
+      store.ensureFresh(Uri.parse('https://example.com'), client),
+      throwsA(
+        isA<AuthFailure>().having(
+          (failure) => failure.requiresSignIn,
+          'requiresSignIn',
+          true,
+        ),
+      ),
+    );
+    expect(store.refreshToken, isNull);
     await store.clear();
     client.close();
   });

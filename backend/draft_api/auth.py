@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import get_session
-from .email_templates import verification_email
+from .email_templates import verification_email, reset_email
 from .tables import Artisan, AuthSession, Draft, EmailChallenge, EmailLoginChallenge, OtpChallenge, SmsSpend, SourceFile, now
 
 
@@ -64,6 +64,7 @@ class SmsSender(Protocol):
 
 class EmailSender(Protocol):
     def send(self, email: str, code: str) -> None: ...
+    def send_reset(self, email: str, url: str) -> None: ...
 
 
 class FakeSmsSender:
@@ -104,18 +105,26 @@ class FakeEmailSender:
     def send(self, email: str, code: str) -> None:
         self.sent.append((email, code))
 
+    def send_reset(self, email: str, url: str) -> None:
+        self.sent.append((email, url))
+
 
 class GmailSmtpSender:
     def send(self, email: str, code: str) -> None:
+        self._send(email, "Your Artisan Quote code", *verification_email(code))
+
+    def send_reset(self, email: str, url: str) -> None:
+        self._send(email, "Reset your Artisan Quote password", *reset_email(url))
+
+    def _send(self, email: str, subject: str, html: str, text: str) -> None:
         username = os.getenv("SMTP_USERNAME")
         password = os.getenv("SMTP_APP_PASSWORD")
         if not username or not password:
             raise HTTPException(status_code=503, detail="Email delivery is unavailable")
-        html, text = verification_email(code)
         message = EmailMessage()
         message["From"] = formataddr(("Artisan Quote", username))
         message["To"] = email
-        message["Subject"] = "Your Artisan Quote code"
+        message["Subject"] = subject
         message.set_content(text)
         message.add_alternative(html, subtype="html")
         try:
@@ -129,16 +138,21 @@ class GmailSmtpSender:
 class MailjetEmailSender:
     """Send OTP through Mailjet's HTTPS API for hosts that block SMTP."""
     def send(self, email: str, code: str) -> None:
+        self._send(email, "Your Artisan Quote code", *verification_email(code))
+
+    def send_reset(self, email: str, url: str) -> None:
+        self._send(email, "Reset your Artisan Quote password", *reset_email(url))
+
+    def _send(self, email: str, subject: str, html: str, plain: str) -> None:
         api_key = os.getenv("MAILJET_API_KEY", "")
         secret_key = os.getenv("MAILJET_SECRET_KEY", "")
         sender = os.getenv("MAILJET_FROM_EMAIL", "")
         if not api_key or not secret_key or not sender:
             raise HTTPException(status_code=503, detail="Email delivery is unavailable")
-        html, plain = verification_email(code)
         payload = json.dumps({"Messages": [{
             "From": {"Email": sender, "Name": "Artisan Quote"},
             "To": [{"Email": email}],
-            "Subject": "Your Artisan Quote code",
+            "Subject": subject,
             "TextPart": plain,
             "HTMLPart": html,
         }]}).encode()
@@ -411,6 +425,9 @@ def request_login_email_code(body: EmailRequest, request: Request,
                              session: Session = Depends(get_session),
                              sender: EmailSender = Depends(get_email_sender)) -> dict:
     email = normalize_email(body.email)
+    existing = session.scalar(select(Artisan).where(Artisan.email == email))
+    if existing is not None and existing.password_hash is not None:
+        raise HTTPException(status_code=409, detail="Sign in with your password")
     ip_hash = digest("ip:" + (request.client.host if request.client else "unknown"))
     current = now()
     email_send_limits(session, email, ip_hash, current)
@@ -440,6 +457,8 @@ def verify_login_email_code(body: EmailVerifyRequest,
         raise HTTPException(status_code=400, detail="Code is invalid or expired")
     challenge.consumed_at = current
     artisan = session.scalar(select(Artisan).where(Artisan.email == email))
+    if artisan is not None and artisan.password_hash is not None:
+        raise HTTPException(status_code=400, detail="Code is invalid or expired")
     if artisan is None:
         artisan = Artisan(email=email, email_verified_at=current)
         session.add(artisan)
@@ -467,6 +486,7 @@ def profile(artisan_id: str = Depends(get_current_artisan_id),
     return {"business_name": artisan.business_name, "trade": artisan.trade,
             "has_logo": bool(artisan.logo_bytes or artisan.logo_url),
             "email": artisan.email, "email_verified": artisan.email_verified_at is not None,
+            "has_password": artisan.password_hash is not None,
             "bank_name": artisan.bank_name, "account_name": artisan.account_name,
             "account_number": artisan.account_number,
             "consented": artisan.media_consent_at is not None,

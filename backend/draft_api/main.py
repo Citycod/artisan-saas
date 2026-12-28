@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from .calculator import calculate
 from .auth import router as auth_router, validate_delivery_config
+from .password_auth import router as password_router
 from .db import get_session
 from .extractor import Extractor, GeminiExtractor, ProviderFailure, RevisionExtractor
 from .media import MAX_FILE_BYTES, MAX_TEXT_CHARS, UnsupportedMedia, detect_media
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Artisan draft API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
+app.include_router(password_router)
 
 
 @app.get("/health")

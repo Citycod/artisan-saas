@@ -6,8 +6,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 class AuthFailure implements Exception {
-  const AuthFailure(this.message);
+  const AuthFailure(this.message, {this.requiresSignIn = false});
   final String message;
+  final bool requiresSignIn;
 }
 
 class AuthSessionStore {
@@ -71,11 +72,18 @@ class AuthSessionStore {
             body: jsonEncode({'refresh_token': refreshToken}),
           )
           .timeout(const Duration(seconds: 15));
-      if (response.statusCode != 200) throw const AuthFailure('Sign in again.');
+      if (response.statusCode == 400 || response.statusCode == 401) {
+        await clear();
+        throw const AuthFailure('Sign in again.', requiresSignIn: true);
+      }
+      if (response.statusCode != 200) {
+        throw const AuthFailure('Could not connect. Please try again.');
+      }
       await saveTokens(jsonDecode(response.body) as Map<String, dynamic>);
+    } on AuthFailure {
+      rethrow;
     } catch (_) {
-      await clear();
-      throw const AuthFailure('Sign in again.');
+      throw const AuthFailure('Could not connect. Please try again.');
     }
   }
 
@@ -103,6 +111,9 @@ abstract class AuthGateway {
   Future<bool> verify(String phone, String code);
   Future<void> sendEmailLoginCode(String email) async {}
   Future<bool> verifyEmailLogin(String email, String code) async => false;
+  Future<bool> loginWithPassword(String email, String password) async => false;
+  Future<void> setPassword(String password) async {}
+  Future<void> requestPasswordReset(String email) async {}
   Future<Map<String, dynamic>> profile();
   Future<void> saveProfile(String name, String trade);
   Future<void> uploadLogo(String path);
@@ -148,6 +159,8 @@ class HttpAuthGateway implements AuthGateway {
         path != '/auth/verify' &&
         path != '/auth/email/otp' &&
         path != '/auth/email/verify' &&
+        path != '/auth/password/login' &&
+        path != '/auth/password/forgot' &&
         path != '/auth/methods' &&
         path != '/auth/refresh') {
       await AuthSessionStore.instance.ensureFresh(_baseUri, _client);
@@ -168,14 +181,27 @@ class HttpAuthGateway implements AuthGateway {
         throw const AuthFailure('Please wait before trying again.');
       }
       if (response.statusCode == 409) {
-        throw const AuthFailure('This email is already in use.');
+        throw AuthFailure(
+          path == '/auth/email/otp'
+              ? 'This account already has a password. Sign in instead.'
+              : path == '/auth/password/set'
+              ? 'This account already has a password.'
+              : 'This email is already in use.',
+        );
       }
       if (response.statusCode == 401) {
-        throw const AuthFailure('Sign in again.');
+        if (path == '/auth/password/login') {
+          throw const AuthFailure('Email or password is incorrect.');
+        }
+        throw const AuthFailure('Sign in again.', requiresSignIn: true);
       }
       if (response.statusCode == 400 || response.statusCode == 422) {
         throw AuthFailure(
-          path.startsWith('/profile/email') || path.startsWith('/auth/email')
+          path == '/auth/password/set'
+              ? 'Use a password of at least 15 characters.'
+              : path.startsWith('/auth/password') ||
+                    path.startsWith('/profile/email') ||
+                    path.startsWith('/auth/email')
               ? 'Check the email or code and try again.'
               : path == '/profile'
               ? 'Check your business or bank details.'
@@ -229,6 +255,24 @@ class HttpAuthGateway implements AuthGateway {
     await AuthSessionStore.instance.saveTokens(response);
     return response['profile_complete'] as bool;
   }
+
+  @override
+  Future<bool> loginWithPassword(String email, String password) async {
+    final response = await _request('POST', '/auth/password/login', {
+      'email': email,
+      'password': password,
+    });
+    await AuthSessionStore.instance.saveTokens(response);
+    return response['profile_complete'] as bool;
+  }
+
+  @override
+  Future<void> setPassword(String password) async =>
+      _request('POST', '/auth/password/set', {'password': password});
+
+  @override
+  Future<void> requestPasswordReset(String email) async =>
+      _request('POST', '/auth/password/forgot', {'email': email});
 
   @override
   Future<Map<String, dynamic>> profile() => _request('GET', '/profile');
@@ -289,8 +333,10 @@ class HttpAuthGateway implements AuthGateway {
 
   @override
   Future<void> savePrivacy({required bool keepMedia}) async {
-    await _request('PUT', '/profile/privacy',
-        {'agreed': true, 'keep_media': keepMedia});
+    await _request('PUT', '/profile/privacy', {
+      'agreed': true,
+      'keep_media': keepMedia,
+    });
   }
 
   @override

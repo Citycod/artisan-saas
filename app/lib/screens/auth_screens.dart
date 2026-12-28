@@ -10,7 +10,7 @@ import '../data/session_profile_model.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 
-enum AuthStep { phone, code, business, privacy }
+enum AuthStep { phone, code, passwordSetup, forgot, business, privacy }
 
 class AuthScreens extends StatefulWidget {
   const AuthScreens({
@@ -35,10 +35,14 @@ class _AuthScreensState extends State<AuthScreens> {
   final _business = TextEditingController();
   final _otherWork = TextEditingController();
   final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _confirmPassword = TextEditingController();
   late AuthStep _step = widget.initialStep;
   String? _trade;
   String? _logoPath;
   bool _useEmail = true;
+  bool _registeringEmail = false;
+  bool _resetSent = false;
   bool _phoneAvailable = false;
   bool _emailAvailable = true;
   String? _verifiedEmail;
@@ -79,6 +83,8 @@ class _AuthScreensState extends State<AuthScreens> {
     _business.dispose();
     _otherWork.dispose();
     _email.dispose();
+    _password.dispose();
+    _confirmPassword.dispose();
     super.dispose();
   }
 
@@ -121,6 +127,28 @@ class _AuthScreensState extends State<AuthScreens> {
         setState(() => _error = 'Enter a valid email address.');
         return;
       }
+      if (!_registeringEmail) {
+        final profileComplete = await widget.gateway.loginWithPassword(
+          email,
+          _password.text,
+        );
+        widget.sessionProfile?.signedInNow();
+        if (!mounted) return;
+        final profile = await widget.gateway.profile();
+        if (!mounted) return;
+        _password.clear();
+        widget.sessionProfile?.profile = profile;
+        if (profile['has_password'] == false) {
+          setState(() => _step = AuthStep.passwordSetup);
+        } else if (!profileComplete) {
+          setState(() => _step = AuthStep.business);
+        } else if (profile['consented'] == true) {
+          widget.onComplete();
+        } else {
+          setState(() => _step = AuthStep.privacy);
+        }
+        return;
+      }
       await widget.gateway.sendEmailLoginCode(email);
       if (!mounted) return;
       setState(() => _step = AuthStep.code);
@@ -148,7 +176,9 @@ class _AuthScreensState extends State<AuthScreens> {
     if (_useEmail) _verifiedEmail = _email.text.trim();
     widget.sessionProfile?.signedInNow();
     if (!mounted) return;
-    if (profileComplete) {
+    if (_useEmail) {
+      setState(() => _step = AuthStep.passwordSetup);
+    } else if (profileComplete) {
       final profile = await widget.gateway.profile();
       if (!mounted) return;
       if (profile['consented'] == true) {
@@ -159,6 +189,40 @@ class _AuthScreensState extends State<AuthScreens> {
     } else {
       setState(() => _step = AuthStep.business);
     }
+  });
+
+  Future<void> _savePassword() => _perform(() async {
+    if (_password.text.length < 15 || _password.text.length > 128) {
+      setState(() => _error = 'Use a password of 15 to 128 characters.');
+      return;
+    }
+    if (_password.text != _confirmPassword.text) {
+      setState(() => _error = 'Passwords do not match.');
+      return;
+    }
+    await widget.gateway.setPassword(_password.text);
+    _password.clear();
+    _confirmPassword.clear();
+    final profile = await widget.gateway.profile();
+    widget.sessionProfile?.profile = profile;
+    if (!mounted) return;
+    if (profile['business_name'] == null || profile['trade'] == null) {
+      setState(() => _step = AuthStep.business);
+    } else if (profile['consented'] != true) {
+      setState(() => _step = AuthStep.privacy);
+    } else {
+      widget.onComplete();
+    }
+  });
+
+  Future<void> _requestReset() => _perform(() async {
+    final email = _email.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+    await widget.gateway.requestPasswordReset(email);
+    if (mounted) setState(() => _resetSent = true);
   });
 
   Future<void> _saveBusiness() => _perform(() async {
@@ -210,10 +274,10 @@ class _AuthScreensState extends State<AuthScreens> {
                                 setState(() {
                                   _error = null;
                                   _step = switch (_step) {
+                                    AuthStep.forgot => AuthStep.phone,
+                                    AuthStep.passwordSetup => AuthStep.phone,
                                     AuthStep.privacy => AuthStep.business,
-                                    AuthStep.business
-                                        when widget.initialStep !=
-                                            AuthStep.business =>
+                                    AuthStep.business when !_useEmail =>
                                       AuthStep.code,
                                     _ => AuthStep.phone,
                                   };
@@ -229,9 +293,13 @@ class _AuthScreensState extends State<AuthScreens> {
                         switch (_step) {
                           AuthStep.phone =>
                             _useEmail
-                                ? 'Enter your email\naddress'
+                                ? _registeringEmail
+                                      ? 'Create your account'
+                                      : 'Welcome back'
                                 : 'Enter your phone\nnumber',
                           AuthStep.code => 'Enter the code',
+                          AuthStep.passwordSetup => 'Create a password',
+                          AuthStep.forgot => 'Reset password',
                           AuthStep.business => 'Your business',
                           AuthStep.privacy => 'Your information',
                         },
@@ -245,11 +313,19 @@ class _AuthScreensState extends State<AuthScreens> {
                       const SizedBox(height: 14),
                       Text(
                         switch (_step) {
-                          AuthStep.phone => 'We go send you code.',
+                          AuthStep.phone =>
+                            _useEmail && !_registeringEmail
+                                ? 'Sign in with your email and password.'
+                                : 'We go send you code.',
                           AuthStep.code =>
                             _useEmail
                                 ? 'We send am to ${_email.text.trim()}'
                                 : 'We send am to +$_fullPhone',
+                          AuthStep.passwordSetup => 'Use this password next time you sign in. Keep am safe.',
+                          AuthStep.forgot =>
+                            _resetSent
+                                ? 'If this email has an account, a reset link is on its way. Check your inbox and spam.'
+                                : 'We will email you a one-time reset link.',
                           AuthStep.business =>
                             'This one go show for your quote.',
                           AuthStep.privacy =>
@@ -263,6 +339,38 @@ class _AuthScreensState extends State<AuthScreens> {
                       const SizedBox(height: 20),
                       if (_step == AuthStep.phone) ...[
                         if (_useEmail) _emailLoginFields() else _phoneFields(),
+                        if (_useEmail && !_registeringEmail) ...[
+                          const SizedBox(height: 18),
+                          _passwordField(
+                            _password,
+                            'Password',
+                            AutofillHints.password,
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _step = AuthStep.forgot;
+                              _error = null;
+                            }),
+                            child: const Text(
+                              'Forgot password?',
+                              style: TextStyle(color: AppColors.bright),
+                            ),
+                          ),
+                        ],
+                        if (_useEmail)
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _registeringEmail = !_registeringEmail;
+                              _password.clear();
+                              _error = null;
+                            }),
+                            child: Text(
+                              _registeringEmail
+                                  ? 'Already have a password? Sign in'
+                                  : 'Create account or set password for an existing account',
+                              style: const TextStyle(color: AppColors.bright),
+                            ),
+                          ),
                         if ((_useEmail && _phoneAvailable) ||
                             (!_useEmail && _emailAvailable))
                           TextButton(
@@ -280,6 +388,20 @@ class _AuthScreensState extends State<AuthScreens> {
                           ),
                       ],
                       if (_step == AuthStep.code) _codeFields(),
+                      if (_step == AuthStep.passwordSetup) ...[
+                        _passwordField(
+                          _password,
+                          'Password (15 characters minimum)',
+                          AutofillHints.newPassword,
+                        ),
+                        const SizedBox(height: 16),
+                        _passwordField(
+                          _confirmPassword,
+                          'Confirm password',
+                          AutofillHints.newPassword,
+                        ),
+                      ],
+                      if (_step == AuthStep.forgot) _emailLoginFields(),
                       if (_step == AuthStep.business) _businessFields(),
                       if (_step == AuthStep.privacy) _privacyFields(),
                       if (_error != null)
@@ -304,6 +426,14 @@ class _AuthScreensState extends State<AuthScreens> {
                       : switch (_step) {
                           AuthStep.phone => _sendCode,
                           AuthStep.code => _verify,
+                          AuthStep.passwordSetup => _savePassword,
+                          AuthStep.forgot =>
+                            _resetSent
+                                ? () => setState(() {
+                                    _step = AuthStep.phone;
+                                    _resetSent = false;
+                                  })
+                                : _requestReset,
                           AuthStep.business => _saveBusiness,
                           AuthStep.privacy => _savePrivacy,
                         },
@@ -316,8 +446,16 @@ class _AuthScreensState extends State<AuthScreens> {
                       ? const CircularProgressIndicator(color: AppColors.paper)
                       : Text(
                           switch (_step) {
-                            AuthStep.phone => 'Send code',
+                            AuthStep.phone =>
+                              _useEmail && !_registeringEmail
+                                  ? 'Sign in'
+                                  : 'Send code',
                             AuthStep.code => 'Continue',
+                            AuthStep.passwordSetup => 'Save password',
+                            AuthStep.forgot =>
+                              _resetSent
+                                  ? 'Back to sign in'
+                                  : 'Send reset link',
                             AuthStep.business => 'Finish',
                             AuthStep.privacy => 'Agree and continue',
                           },
@@ -351,6 +489,33 @@ class _AuthScreensState extends State<AuthScreens> {
         style: AppTheme.inputText,
         decoration: InputDecoration(
           hintText: 'you@example.com',
+          filled: true,
+          fillColor: AppColors.paper,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _passwordField(
+    TextEditingController controller,
+    String label,
+    String hint,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: const TextStyle(color: AppColors.mutedOnDeep)),
+      const SizedBox(height: 12),
+      TextField(
+        controller: controller,
+        obscureText: true,
+        autofillHints: [hint],
+        style: AppTheme.inputText,
+        decoration: InputDecoration(
+          hintText: label,
           filled: true,
           fillColor: AppColors.paper,
           border: OutlineInputBorder(

@@ -33,7 +33,7 @@ Future<void> main() async {
   );
 }
 
-enum _RouteStage { splash, story, auth, home }
+enum _RouteStage { splash, story, auth, connection, home }
 
 class ArtisanQuoteApp extends StatefulWidget {
   const ArtisanQuoteApp({
@@ -236,6 +236,12 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
           _sessionProfile.profile = profile;
           _sessionProfile.signedInNow();
           if (!mounted) return;
+          if (profile['email_verified'] == true &&
+              profile['has_password'] == false) {
+            _authStep = AuthStep.passwordSetup;
+            setState(() => _stage = _RouteStage.auth);
+            return;
+          }
           if (profile['business_name'] != null &&
               profile['trade'] != null &&
               profile['consented'] == true) {
@@ -247,8 +253,16 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
               profile['business_name'] != null && profile['trade'] != null
               ? AuthStep.privacy
               : AuthStep.business;
+        } on AuthFailure catch (failure) {
+          if (failure.requiresSignIn) {
+            await AuthSessionStore.instance.clear();
+          } else {
+            if (mounted) setState(() => _stage = _RouteStage.connection);
+            return;
+          }
         } catch (_) {
-          await AuthSessionStore.instance.clear();
+          if (mounted) setState(() => _stage = _RouteStage.connection);
+          return;
         }
       }
       if (mounted) setState(() => _stage = _RouteStage.auth);
@@ -325,6 +339,40 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
             setState(() => _stage = _RouteStage.home);
             _deliverShared();
           },
+        ),
+        _RouteStage.connection => Scaffold(
+          backgroundColor: AppColors.deep,
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Could not connect',
+                      style: AppTheme.text(28, weight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Your sign-in is saved. Check your connection and try again.',
+                      textAlign: TextAlign.center,
+                      style: AppTheme.text(16, color: AppColors.mutedOnDeep),
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      onPressed: () => unawaited(_enterAfterSplash()),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: AppColors.paper,
+                      ),
+                      child: const Text('Try again'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
         _RouteStage.home => ListenableBuilder(
           listenable: _sessionProfile,

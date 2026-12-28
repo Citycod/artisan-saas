@@ -333,7 +333,8 @@ def test_verified_email_logs_into_existing_phone_artisan(auth_client):
 def test_production_cannot_use_fake_sender(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     for name in ("BULKSMS_NIGERIA_API_TOKEN", "BULKSMS_NIGERIA_SENDER_ID",
-                 "SMTP_USERNAME", "SMTP_APP_PASSWORD"):
+                 "SMTP_USERNAME", "SMTP_APP_PASSWORD", "MAILJET_API_KEY",
+                 "MAILJET_SECRET_KEY", "MAILJET_FROM_EMAIL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AUTH_SECRET", "a" * 40)
     with pytest.raises(RuntimeError, match="No production OTP"):
