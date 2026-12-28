@@ -66,6 +66,45 @@ def test_email_code_sets_password_once_then_password_login(auth):
     assert logged_in.json()["refresh_token"] != tokens["refresh_token"]
 
 
+def test_four_digit_pin_is_required_and_stored_with_keyed_hash(auth):
+    client, mail, sessions = auth
+    tokens = _register(client, mail, "pin@example.com")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    for invalid in ("123", "12345", "12a4", "abcd"):
+        assert client.post("/auth/pin/set", headers=headers,
+                           json={"pin": invalid}).status_code == 422
+    assert client.post("/auth/pin/set", headers=headers,
+                       json={"pin": "0123"}).status_code == 200
+    assert client.get("/profile", headers=headers).json()["has_pin"] is True
+    with next(sessions()) as session:
+        artisan = session.scalar(select(Artisan).where(Artisan.email == "pin@example.com"))
+        assert artisan.password_hash.startswith("scrypt-pin:")
+        assert "0123" not in artisan.password_hash
+    assert client.post("/auth/pin/login", json={"email": "pin@example.com",
+                       "pin": "0123"}).status_code == 200
+    assert client.post("/auth/pin/login", json={"email": "pin@example.com",
+                       "pin": "123"}).status_code == 422
+
+
+def test_existing_password_can_be_replaced_with_pin_after_sign_in(auth):
+    client, mail, _ = auth
+    tokens = _register(client, mail, "legacy@example.com")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    assert client.post("/auth/password/set", headers=headers,
+                       json={"password": "old secure password 123"}).status_code == 200
+    login = client.post("/auth/password/login", json={"email": "legacy@example.com",
+                        "password": "old secure password 123"})
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.get("/profile", headers=headers).json()["has_pin"] is False
+    assert client.post("/auth/pin/set", headers=headers,
+                       json={"pin": "4567"}).status_code == 200
+    assert client.post("/auth/password/login", json={"email": "legacy@example.com",
+                       "password": "old secure password 123"}).status_code == 401
+    assert client.post("/auth/pin/login", json={"email": "legacy@example.com",
+                       "pin": "4567"}).status_code == 200
+
+
 def test_reset_link_is_single_use_and_revokes_sessions(auth):
     client, mail, sessions = auth
     tokens = _register(client, mail)
@@ -78,29 +117,29 @@ def test_reset_link_is_single_use_and_revokes_sessions(auth):
     token = parse_qs(urlparse(mail.links[-1]).query)["token"][0]
     assert client.get(f"/auth/password/reset?token={token}").status_code == 200
     response = client.post("/auth/password/reset", data={"token": token,
-        "password": "new password 123456", "confirm": "new password 123456"})
-    assert response.status_code == 200 and "Password updated" in response.text
+        "password": "0007", "confirm": "0007"})
+    assert response.status_code == 200 and "PIN updated" in response.text
     assert client.get("/profile", headers=headers).status_code == 401
     assert client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code == 401
     assert client.post("/auth/password/reset", data={"token": token,
-        "password": "another password 123", "confirm": "another password 123"}).status_code == 400
+        "password": "4567", "confirm": "4567"}).status_code == 400
     assert client.post("/auth/password/login", json={"email": "user@example.com",
         "password": "old password 123456"}).status_code == 401
     assert client.post("/auth/password/login", json={"email": "user@example.com",
-        "password": "new password 123456"}).status_code == 200
+        "password": "0007"}).status_code == 200
     with next(sessions()) as session:
         assert session.scalar(select(PasswordReset).where(
             PasswordReset.token_hash.is_not(None), PasswordReset.artisan_id.is_not(None))).consumed_at is not None
 
 
-def test_password_login_rate_limit(auth):
+def test_pin_login_rate_limit(auth):
     client, mail, _ = auth
     _register(client, mail)
     for _ in range(5):
-        assert client.post("/auth/password/login", json={"email": "user@example.com",
-                           "password": "bad"}).status_code == 401
-    assert client.post("/auth/password/login", json={"email": "user@example.com",
-                       "password": "bad"}).status_code == 429
+        assert client.post("/auth/pin/login", json={"email": "user@example.com",
+                           "pin": "9999"}).status_code == 401
+    assert client.post("/auth/pin/login", json={"email": "user@example.com",
+                       "pin": "9999"}).status_code == 429
 
 
 def test_reset_resend_wait_and_expiry(auth):
@@ -118,4 +157,4 @@ def test_reset_resend_wait_and_expiry(auth):
         session.commit()
     assert "Link expired" in client.get(f"/auth/password/reset?token={token}").text
     assert client.post("/auth/password/reset", data={"token": token,
-        "password": "new password 123456", "confirm": "new password 123456"}).status_code == 400
+        "password": "4567", "confirm": "4567"}).status_code == 400

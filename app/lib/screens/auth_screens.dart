@@ -42,6 +42,7 @@ class _AuthScreensState extends State<AuthScreens> {
   String? _logoPath;
   bool _useEmail = true;
   bool _registeringEmail = false;
+  bool _useOldPassword = false;
   bool _resetSent = false;
   bool _phoneAvailable = false;
   bool _emailAvailable = true;
@@ -128,17 +129,20 @@ class _AuthScreensState extends State<AuthScreens> {
         return;
       }
       if (!_registeringEmail) {
-        final profileComplete = await widget.gateway.loginWithPassword(
-          email,
-          _password.text,
-        );
+        final profileComplete = _useOldPassword
+            ? await widget.gateway.loginWithLegacyPassword(
+                email,
+                _password.text,
+              )
+            : await widget.gateway.loginWithPin(email, _password.text);
         widget.sessionProfile?.signedInNow();
         if (!mounted) return;
         final profile = await widget.gateway.profile();
         if (!mounted) return;
         _password.clear();
         widget.sessionProfile?.profile = profile;
-        if (profile['has_password'] == false) {
+        if (profile['has_pin'] == false) {
+          _useOldPassword = false;
           setState(() => _step = AuthStep.passwordSetup);
         } else if (!profileComplete) {
           setState(() => _step = AuthStep.business);
@@ -192,15 +196,15 @@ class _AuthScreensState extends State<AuthScreens> {
   });
 
   Future<void> _savePassword() => _perform(() async {
-    if (_password.text.length < 15 || _password.text.length > 128) {
-      setState(() => _error = 'Use a password of 15 to 128 characters.');
+    if (!RegExp(r'^[0-9]{4}$').hasMatch(_password.text)) {
+      setState(() => _error = 'Use exactly four numbers for your PIN.');
       return;
     }
     if (_password.text != _confirmPassword.text) {
-      setState(() => _error = 'Passwords do not match.');
+      setState(() => _error = 'PINs do not match.');
       return;
     }
-    await widget.gateway.setPassword(_password.text);
+    await widget.gateway.setPin(_password.text);
     _password.clear();
     _confirmPassword.clear();
     final profile = await widget.gateway.profile();
@@ -298,8 +302,8 @@ class _AuthScreensState extends State<AuthScreens> {
                                       : 'Welcome back'
                                 : 'Enter your phone\nnumber',
                           AuthStep.code => 'Enter the code',
-                          AuthStep.passwordSetup => 'Create a password',
-                          AuthStep.forgot => 'Reset password',
+                          AuthStep.passwordSetup => 'Create a 4-digit PIN',
+                          AuthStep.forgot => 'Reset PIN',
                           AuthStep.business => 'Your business',
                           AuthStep.privacy => 'Your information',
                         },
@@ -315,13 +319,16 @@ class _AuthScreensState extends State<AuthScreens> {
                         switch (_step) {
                           AuthStep.phone =>
                             _useEmail && !_registeringEmail
-                                ? 'Sign in with your email and password.'
+                                ? _useOldPassword
+                                      ? 'Sign in once with your old password, then create a PIN.'
+                                      : 'Sign in with your email and 4-digit PIN.'
                                 : 'We go send you code.',
                           AuthStep.code =>
                             _useEmail
                                 ? 'We send am to ${_email.text.trim()}'
                                 : 'We send am to +$_fullPhone',
-                          AuthStep.passwordSetup => 'Use this password next time you sign in. Keep am safe.',
+                          AuthStep.passwordSetup =>
+                            'Use this PIN next time you sign in. Keep am safe.',
                           AuthStep.forgot =>
                             _resetSent
                                 ? 'If this email has an account, a reset link is on its way. Check your inbox and spam.'
@@ -343,8 +350,24 @@ class _AuthScreensState extends State<AuthScreens> {
                           const SizedBox(height: 18),
                           _passwordField(
                             _password,
-                            'Password',
+                            _useOldPassword
+                                ? 'Existing password'
+                                : '4-digit PIN',
                             AutofillHints.password,
+                            pinOnly: !_useOldPassword,
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _useOldPassword = !_useOldPassword;
+                              _password.clear();
+                              _error = null;
+                            }),
+                            child: Text(
+                              _useOldPassword
+                                  ? 'Use PIN instead'
+                                  : 'Use existing password',
+                              style: const TextStyle(color: AppColors.bright),
+                            ),
                           ),
                           TextButton(
                             onPressed: () => setState(() {
@@ -352,7 +375,7 @@ class _AuthScreensState extends State<AuthScreens> {
                               _error = null;
                             }),
                             child: const Text(
-                              'Forgot password?',
+                              'Forgot PIN?',
                               style: TextStyle(color: AppColors.bright),
                             ),
                           ),
@@ -366,8 +389,8 @@ class _AuthScreensState extends State<AuthScreens> {
                             }),
                             child: Text(
                               _registeringEmail
-                                  ? 'Already have a password? Sign in'
-                                  : 'Create account or set password for an existing account',
+                                  ? 'Already have a PIN? Sign in'
+                                  : 'Create account or set PIN for an existing account',
                               style: const TextStyle(color: AppColors.bright),
                             ),
                           ),
@@ -391,14 +414,16 @@ class _AuthScreensState extends State<AuthScreens> {
                       if (_step == AuthStep.passwordSetup) ...[
                         _passwordField(
                           _password,
-                          'Password (15 characters minimum)',
+                          '4-digit PIN',
                           AutofillHints.newPassword,
+                          pinOnly: true,
                         ),
                         const SizedBox(height: 16),
                         _passwordField(
                           _confirmPassword,
-                          'Confirm password',
+                          'Confirm PIN',
                           AutofillHints.newPassword,
+                          pinOnly: true,
                         ),
                       ],
                       if (_step == AuthStep.forgot) _emailLoginFields(),
@@ -451,7 +476,7 @@ class _AuthScreensState extends State<AuthScreens> {
                                   ? 'Sign in'
                                   : 'Send code',
                             AuthStep.code => 'Continue',
-                            AuthStep.passwordSetup => 'Save password',
+                            AuthStep.passwordSetup => 'Save PIN',
                             AuthStep.forgot =>
                               _resetSent
                                   ? 'Back to sign in'
@@ -503,8 +528,9 @@ class _AuthScreensState extends State<AuthScreens> {
   Widget _passwordField(
     TextEditingController controller,
     String label,
-    String hint,
-  ) => Column(
+    String hint, {
+    bool pinOnly = false,
+  }) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(label, style: const TextStyle(color: AppColors.mutedOnDeep)),
@@ -512,6 +538,13 @@ class _AuthScreensState extends State<AuthScreens> {
       TextField(
         controller: controller,
         obscureText: true,
+        keyboardType: pinOnly ? TextInputType.number : TextInputType.text,
+        inputFormatters: pinOnly
+            ? [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(4),
+              ]
+            : null,
         autofillHints: [hint],
         style: AppTheme.inputText,
         decoration: InputDecoration(

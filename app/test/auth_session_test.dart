@@ -10,6 +10,53 @@ import 'package:http/testing.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('PIN client uses PIN routes and keeps legacy login separate', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final store = AuthSessionStore.instance;
+    await store.clear();
+    final paths = <String>[];
+    final client = MockClient((request) async {
+      paths.add(request.url.path);
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      if (request.url.path == '/auth/pin/login') {
+        expect(body, {'email': 'test@example.com', 'pin': '0123'});
+      } else if (request.url.path == '/auth/pin/set') {
+        expect(body, {'pin': '4567'});
+      } else if (request.url.path == '/auth/password/login') {
+        expect(body['password'], 'old secure password');
+      }
+      return http.Response(
+        jsonEncode(
+          request.url.path == '/auth/pin/set'
+              ? {'ok': true}
+              : {
+                  'access_token': 'test-access',
+                  'refresh_token': 'test-refresh',
+                  'expires_in': 900,
+                  'profile_complete': true,
+                },
+        ),
+        200,
+      );
+    });
+    final gateway = HttpAuthGateway(
+      baseUri: Uri.parse('https://example.com'),
+      client: client,
+    );
+    expect(await gateway.loginWithPin('test@example.com', '0123'), isTrue);
+    await gateway.setPin('4567');
+    expect(
+      await gateway.loginWithLegacyPassword(
+        'test@example.com',
+        'old secure password',
+      ),
+      isTrue,
+    );
+    expect(paths, ['/auth/pin/login', '/auth/pin/set', '/auth/password/login']);
+    await store.clear();
+    client.close();
+  });
+
   test('secure tokens rotate once before access expiry', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final store = AuthSessionStore.instance;

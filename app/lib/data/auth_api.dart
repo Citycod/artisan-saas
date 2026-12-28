@@ -112,7 +112,12 @@ abstract class AuthGateway {
   Future<void> sendEmailLoginCode(String email) async {}
   Future<bool> verifyEmailLogin(String email, String code) async => false;
   Future<bool> loginWithPassword(String email, String password) async => false;
+  Future<bool> loginWithPin(String email, String pin) =>
+      loginWithPassword(email, pin);
+  Future<bool> loginWithLegacyPassword(String email, String password) async =>
+      loginWithPassword(email, password);
   Future<void> setPassword(String password) async {}
+  Future<void> setPin(String pin) => setPassword(pin);
   Future<void> requestPasswordReset(String email) async {}
   Future<Map<String, dynamic>> profile();
   Future<void> saveProfile(String name, String trade);
@@ -160,6 +165,7 @@ class HttpAuthGateway implements AuthGateway {
         path != '/auth/email/otp' &&
         path != '/auth/email/verify' &&
         path != '/auth/password/login' &&
+        path != '/auth/pin/login' &&
         path != '/auth/password/forgot' &&
         path != '/auth/methods' &&
         path != '/auth/refresh') {
@@ -183,22 +189,22 @@ class HttpAuthGateway implements AuthGateway {
       if (response.statusCode == 409) {
         throw AuthFailure(
           path == '/auth/email/otp'
-              ? 'This account already has a password. Sign in instead.'
-              : path == '/auth/password/set'
-              ? 'This account already has a password.'
+              ? 'This account already has a PIN. Sign in instead.'
+              : path == '/auth/pin/set' || path == '/auth/password/set'
+              ? 'This account already has a PIN.'
               : 'This email is already in use.',
         );
       }
       if (response.statusCode == 401) {
-        if (path == '/auth/password/login') {
-          throw const AuthFailure('Email or password is incorrect.');
+        if (path == '/auth/pin/login' || path == '/auth/password/login') {
+          throw const AuthFailure('Email or PIN is incorrect.');
         }
         throw const AuthFailure('Sign in again.', requiresSignIn: true);
       }
       if (response.statusCode == 400 || response.statusCode == 422) {
         throw AuthFailure(
-          path == '/auth/password/set'
-              ? 'Use a password of at least 15 characters.'
+          path == '/auth/pin/set' || path == '/auth/password/set'
+              ? 'Use a 4-digit PIN.'
               : path.startsWith('/auth/password') ||
                     path.startsWith('/profile/email') ||
                     path.startsWith('/auth/email')
@@ -257,6 +263,16 @@ class HttpAuthGateway implements AuthGateway {
   }
 
   @override
+  Future<bool> loginWithPin(String email, String pin) async {
+    final response = await _request('POST', '/auth/pin/login', {
+      'email': email,
+      'pin': pin,
+    });
+    await AuthSessionStore.instance.saveTokens(response);
+    return response['profile_complete'] as bool;
+  }
+
+  @override
   Future<bool> loginWithPassword(String email, String password) async {
     final response = await _request('POST', '/auth/password/login', {
       'email': email,
@@ -265,6 +281,14 @@ class HttpAuthGateway implements AuthGateway {
     await AuthSessionStore.instance.saveTokens(response);
     return response['profile_complete'] as bool;
   }
+
+  @override
+  Future<bool> loginWithLegacyPassword(String email, String password) =>
+      loginWithPassword(email, password);
+
+  @override
+  Future<void> setPin(String pin) async =>
+      _request('POST', '/auth/pin/set', {'pin': pin});
 
   @override
   Future<void> setPassword(String password) async =>

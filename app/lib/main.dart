@@ -237,7 +237,7 @@ class _ArtisanQuoteAppState extends State<ArtisanQuoteApp> {
           _sessionProfile.signedInNow();
           if (!mounted) return;
           if (profile['email_verified'] == true &&
-              profile['has_password'] == false) {
+              profile['has_pin'] == false) {
             _authStep = AuthStep.passwordSetup;
             setState(() => _stage = _RouteStage.auth);
             return;

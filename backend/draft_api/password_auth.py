@@ -1,8 +1,9 @@
-"""Email/password sign-in and one-use password recovery links."""
+"""Email/PIN sign-in, legacy password migration and one-use recovery links."""
 import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import threading
 from datetime import timedelta
@@ -35,7 +36,18 @@ class PasswordCredentials(BaseModel):
 
 class SetPassword(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    password: str = Field(min_length=15, max_length=128)
+    password: str = Field(min_length=4, max_length=128)
+
+
+class PinCredentials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=3, max_length=254)
+    pin: str = Field(pattern=r"^[0-9]{4}$")
+
+
+class SetPin(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pin: str = Field(pattern=r"^[0-9]{4}$")
 
 
 class ResetRequest(BaseModel):
@@ -45,10 +57,13 @@ class ResetRequest(BaseModel):
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
     salt = salt or secrets.token_bytes(16)
+    is_pin = bool(re.fullmatch(r"[0-9]{4}", password))
+    material = digest("sign-in-pin:" + password) if is_pin else password
     with _hash_slots:
-        result = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=131072,
+        result = hashlib.scrypt(material.encode("utf-8"), salt=salt, n=131072,
                                 r=8, p=1, dklen=32, maxmem=256 * 1024 * 1024)
-    return "scrypt:131072:8:1:" + base64.urlsafe_b64encode(salt).decode() + ":" + result.hex()
+    scheme = "scrypt-pin" if is_pin else "scrypt"
+    return scheme + ":131072:8:1:" + base64.urlsafe_b64encode(salt).decode() + ":" + result.hex()
 
 
 def _verify_password(password: str, encoded: str | None) -> bool:
@@ -56,7 +71,9 @@ def _verify_password(password: str, encoded: str | None) -> bool:
         return False
     try:
         scheme, n, r, p, salt, expected = encoded.split(":")
-        if (scheme, n, r, p) != ("scrypt", "131072", "8", "1"):
+        if scheme not in {"scrypt", "scrypt-pin"} or (n, r, p) != ("131072", "8", "1"):
+            return False
+        if scheme == "scrypt-pin" and not re.fullmatch(r"[0-9]{4}", password):
             return False
         actual = _hash_password(password, base64.urlsafe_b64decode(salt)).split(":")[-1]
         return hmac.compare_digest(actual, expected)
@@ -65,8 +82,9 @@ def _verify_password(password: str, encoded: str | None) -> bool:
 
 
 def _valid_new_password(password: str) -> None:
-    if not 15 <= len(password) <= 128 or len(password.encode("utf-8")) > 512:
-        raise HTTPException(status_code=422, detail="Use a password of 15 to 128 characters")
+    if not (re.fullmatch(r"[0-9]{4}", password) or
+            15 <= len(password) <= 128 and len(password.encode("utf-8")) <= 512):
+        raise HTTPException(status_code=422, detail="Use a 4-digit PIN")
 
 
 def _ip_hash(request: Request) -> str:
@@ -80,11 +98,18 @@ def set_password(body: SetPassword, artisan_id: str = Depends(get_current_artisa
     artisan = session.get(Artisan, artisan_id, with_for_update=True)
     if artisan.email is None or artisan.email_verified_at is None:
         raise HTTPException(status_code=403, detail="Verify your email first")
-    if artisan.password_hash is not None:
-        raise HTTPException(status_code=409, detail="Password is already set")
+    if artisan.password_hash is not None and (artisan.password_hash.startswith("scrypt-pin:") or
+                                              not re.fullmatch(r"[0-9]{4}", body.password)):
+        raise HTTPException(status_code=409, detail="PIN is already set")
     artisan.password_hash = _hash_password(body.password)
     session.commit()
     return {"ok": True}
+
+
+@router.post("/auth/pin/set")
+def set_pin(body: SetPin, artisan_id: str = Depends(get_current_artisan_id),
+            session: Session = Depends(get_session)) -> dict:
+    return set_password(SetPassword(password=body.pin), artisan_id, session)
 
 
 @router.post("/auth/password/login")
@@ -108,13 +133,19 @@ def password_login(body: PasswordCredentials, request: Request,
         session.add(PasswordLoginFailure(email_hash=email_hash, ip_hash=ip_hash,
                                          created_at=current))
         session.commit()
-        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+        raise HTTPException(status_code=401, detail="Email or PIN is incorrect")
     row = AuthSession(artisan_id=artisan.id, token_hash="", created_at=current,
                       expires_at=current + ACCESS_LIFETIME)
     access, refresh = _new_tokens(row, current)
     session.add(row)
     session.commit()
     return _tokens_response(access, refresh, bool(artisan.business_name and artisan.trade))
+
+
+@router.post("/auth/pin/login")
+def pin_login(body: PinCredentials, request: Request,
+              session: Session = Depends(get_session)) -> dict:
+    return password_login(PasswordCredentials(email=body.email, password=body.pin), request, session)
 
 
 @router.post("/auth/password/forgot")
@@ -145,7 +176,7 @@ def forgot_password(body: ResetRequest, request: Request,
     if row.artisan_id is not None:
         base = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
         if not base.startswith("https://") and not (os.getenv("APP_ENV") == "development" and base.startswith("http://")):
-            raise HTTPException(status_code=503, detail="Password recovery is unavailable")
+            raise HTTPException(status_code=503, detail="PIN recovery is unavailable")
         sender.send_reset(email, f"{base}/auth/password/reset?token={quote(token)}")
     return {"ok": True}
 
@@ -173,19 +204,19 @@ def reset_form(token: str, session: Session = Depends(get_session)) -> HTMLRespo
     try:
         _reset_row(session, token)
     except HTTPException:
-        return _page("Link expired", "<p>Request a new password reset link in the app.</p>")
-    return _page("Choose a new password", f'''<form method="post" action="/auth/password/reset">
+        return _page("Link expired", "<p>Request a new PIN reset link in the app.</p>")
+    return _page("Choose a new PIN", f'''<form method="post" action="/auth/password/reset">
 <input type="hidden" name="token" value="{escape(token, quote=True)}">
-<label>New password (at least 15 characters)<input type="password" name="password" minlength="15" maxlength="128" autocomplete="new-password" required></label>
-<label>Confirm password<input type="password" name="confirm" minlength="15" maxlength="128" autocomplete="new-password" required></label>
-<button type="submit">Save password</button></form>''')
+<label>New 4-digit PIN<input type="password" name="password" inputmode="numeric" pattern="[0-9]{{4}}" minlength="4" maxlength="4" autocomplete="new-password" required></label>
+<label>Confirm PIN<input type="password" name="confirm" inputmode="numeric" pattern="[0-9]{{4}}" minlength="4" maxlength="4" autocomplete="new-password" required></label>
+<button type="submit">Save PIN</button></form>''')
 
 
 @router.post("/auth/password/reset", response_class=HTMLResponse)
 def reset_password(token: str = Form(), password: str = Form(), confirm: str = Form(),
                    session: Session = Depends(get_session)) -> HTMLResponse:
-    if password != confirm or not 15 <= len(password) <= 128:
-        return _page("Check your password", "<p>Passwords must match and contain at least 15 characters. Open the link again to retry.</p>")
+    if password != confirm or not re.fullmatch(r"[0-9]{4}", password):
+        return _page("Check your PIN", "<p>PINs must match and contain exactly four digits. Open the link again to retry.</p>")
     row = _reset_row(session, token, lock=True)
     _valid_new_password(password)
     artisan = session.get(Artisan, row.artisan_id, with_for_update=True)
@@ -194,4 +225,4 @@ def reset_password(token: str = Form(), password: str = Form(), confirm: str = F
     session.execute(update(AuthSession).where(AuthSession.artisan_id == artisan.id,
                 AuthSession.revoked_at.is_(None)).values(revoked_at=now()))
     session.commit()
-    return _page("Password updated", "<p>Return to Artisan Quote and sign in with your new password.</p>")
+    return _page("PIN updated", "<p>Return to Artisan Quote and sign in with your new PIN.</p>")

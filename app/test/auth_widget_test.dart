@@ -18,6 +18,7 @@ class FakeAuth extends AuthGateway {
   String? bank;
   bool emailLoginVerified = false;
   String? password;
+  String? loginCredential;
   String? resetRequested;
   @override
   Future<void> sendCode(String phone) async => sent.add(phone);
@@ -55,8 +56,9 @@ class FakeAuth extends AuthGateway {
 
   @override
   Future<bool> loginWithPassword(String email, String password) async {
-    if (password != 'long password 123456') {
-      throw const AuthFailure('Email or password is incorrect.');
+    loginCredential = password;
+    if (password != '0123' && password != 'long password 123456') {
+      throw const AuthFailure('Email or PIN is incorrect.');
     }
     return true;
   }
@@ -109,7 +111,7 @@ class _LegacyEmailAuth extends FakeAuth {
     'trade': 'Tailor',
     'consented': true,
     'email_verified': true,
-    'has_password': false,
+    'has_pin': false,
   };
 }
 
@@ -135,7 +137,7 @@ class _NoUpdate implements AppVersionGateway {
 }
 
 void main() {
-  testWidgets('existing email account is asked to create a password once', (
+  testWidgets('existing email account is asked to create a PIN once', (
     tester,
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -159,7 +161,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 1200));
     await tester.pump();
-    expect(find.text('Create a password'), findsOneWidget);
+    expect(find.text('Create a 4-digit PIN'), findsOneWidget);
   });
   testWidgets('temporary profile failure offers retry without losing sign-in', (
     tester,
@@ -377,6 +379,8 @@ void main() {
       AppColors.ink,
     );
 
+    await tester.ensureVisible(find.text('Use phone instead'));
+    await tester.pump();
     await tester.tap(find.text('Use phone instead'));
     await tester.pump();
     expect(
@@ -412,6 +416,8 @@ void main() {
         home: AuthScreens(gateway: gateway, onComplete: () => completed = true),
       ),
     );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Use phone instead'));
     await tester.pump();
     await tester.tap(find.text('Use phone instead'));
     await tester.pump();
@@ -532,7 +538,7 @@ void main() {
       ),
     );
     await tester.tap(
-      find.text('Create account or set password for an existing account'),
+      find.text('Create account or set PIN for an existing account'),
     );
     await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'musa@example.com');
@@ -543,15 +549,12 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pump();
     expect(gateway.emailLoginVerified, isTrue);
-    expect(find.text('Create a password'), findsOneWidget);
-    await tester.enterText(
-      find.byType(TextField).first,
-      'long password 123456',
-    );
-    await tester.enterText(find.byType(TextField).last, 'long password 123456');
-    await tester.tap(find.text('Save password'));
+    expect(find.text('Create a 4-digit PIN'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '0123');
+    await tester.enterText(find.byType(TextField).last, '0123');
+    await tester.tap(find.text('Save PIN'));
     await tester.pump();
-    expect(gateway.password, 'long password 123456');
+    expect(gateway.password, '0123');
     expect(find.text('Your business'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Musa Wood Works');
     await tester.tap(find.text('Carpenter'));
@@ -589,7 +592,7 @@ void main() {
     expect(find.text('Welcome back'), findsOneWidget);
   });
 
-  testWidgets('returning user signs in with password without requesting code', (
+  testWidgets('returning user signs in with PIN without requesting code', (
     tester,
   ) async {
     final gateway = FakeAuth();
@@ -599,21 +602,51 @@ void main() {
       ),
     );
     await tester.enterText(find.byType(TextField).first, 'musa@example.com');
-    await tester.enterText(find.byType(TextField).last, 'long password 123456');
+    await tester.enterText(find.byType(TextField).last, '0123');
     await tester.tap(find.text('Sign in'));
     await tester.pump();
     expect(gateway.email, isNull);
+    expect(gateway.loginCredential, '0123');
     expect(find.text('Your information'), findsOneWidget);
   });
 
-  testWidgets('forgot password requests a link without a code', (tester) async {
+  testWidgets('existing password signs in once and moves to PIN setup', (
+    tester,
+  ) async {
+    final gateway = _LegacyEmailAuth();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthScreens(gateway: gateway, onComplete: () {}),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, 'musa@example.com');
+    await tester.tap(find.text('Use existing password'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).last, 'long password 123456');
+    await tester.tap(find.text('Sign in'));
+    await tester.pump();
+    expect(gateway.loginCredential, 'long password 123456');
+    expect(find.text('Create a 4-digit PIN'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '123');
+    await tester.enterText(find.byType(TextField).last, '123');
+    await tester.tap(find.text('Save PIN'));
+    await tester.pump();
+    expect(find.text('Use exactly four numbers for your PIN.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '4567');
+    await tester.enterText(find.byType(TextField).last, '4567');
+    await tester.tap(find.text('Save PIN'));
+    await tester.pump();
+    expect(gateway.password, '4567');
+  });
+
+  testWidgets('forgot PIN requests a link without a code', (tester) async {
     final gateway = FakeAuth();
     await tester.pumpWidget(
       MaterialApp(
         home: AuthScreens(gateway: gateway, onComplete: () {}),
       ),
     );
-    await tester.tap(find.text('Forgot password?'));
+    await tester.tap(find.text('Forgot PIN?'));
     await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'musa@example.com');
     await tester.tap(find.text('Send reset link'));

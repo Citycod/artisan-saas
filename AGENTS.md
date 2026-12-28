@@ -12,7 +12,7 @@ professional quotation or invoice that the artisan shares from his own WhatsApp.
 - Authentication is owned by FastAPI and PostgreSQL. Do not add Neon Auth.
 
 ## MVP scope
-- Email OTP verifies registration once, then email/password signs in returning users; phone is optional for email sign-up
+- Email OTP verifies registration once, then email and a four-digit PIN sign in returning users; phone is optional for email sign-up
 - Home capture actions: Talk, Snap, Type and Screenshot; My quotes arrives in Step 5
 - Voice, text, photo and screenshot input
 - Sharing into the app from WhatsApp
@@ -53,8 +53,8 @@ bot, admin dashboard. Do not add them, not even as stubs.
 - The UI follows `docs/DESIGN.md` and `docs/design/screens/`.
 
 ## Step 6 authentication
-- FastAPI sends six-digit email verification codes through Gmail SMTP or Mailjet HTTPS and phone codes through BulkSMS Nigeria when configured. Render Free blocks outbound SMTP, so hosted email needs Mailjet with a verified sender address. Email OTP verifies registration once; returning users sign in with their password. Existing email accounts created before passwords were added may verify once more to set one. Email sign-up does not require a phone number. Phone OTP remains available when configured. `GET /auth/methods` hides unavailable methods. A fake sender is allowed only with `APP_ENV=development`; production startup requires at least one real sender and an auth secret. SMS also requires a spending budget.
-- Email passwords use scrypt with a unique salt and a 15-character minimum. Failed password attempts are limited per account and IP. One-use 30-minute reset links go to verified email; using a link revokes existing sessions. `PUBLIC_BASE_URL` sets the public HTTPS origin in those links.
+- FastAPI sends six-digit email verification codes through Gmail SMTP or Mailjet HTTPS and phone codes through BulkSMS Nigeria when configured. Render Free blocks outbound SMTP, so hosted email needs Mailjet with a verified sender address. Email OTP verifies registration once; returning users sign in with a four-digit PIN. Existing users can sign in once with their old password and replace it with a PIN. Email sign-up does not require a phone number. Phone OTP remains available when configured. `GET /auth/methods` hides unavailable methods. A fake sender is allowed only with `APP_ENV=development`; production startup requires at least one real sender and an auth secret. SMS also requires a spending budget.
+- PINs are keyed with the server auth secret, then salted and hashed with scrypt. Failed attempts are limited per account and IP. One-use 30-minute reset links go to verified email; using a link revokes existing sessions. `PUBLIC_BASE_URL` sets the public HTTPS origin in those links. Legacy password endpoints remain for installed older APKs during migration.
 - Phone and email codes are keyed hashes, expire in five minutes, allow three attempts, and are single-use. Sending another code waits 60 seconds; per-destination and IP limits apply. SMS sends also reserve a maximum per-message cost against a daily cap.
 - Access tokens expire in 15 minutes. A hashed refresh token rotates on use and expires after 30 days. Logout revokes the session. Flutter stores both tokens in secure storage and exposes session and profile through provider `ChangeNotifier`.
 - All protected routes use the signed-in artisan. Profile holds business name, trade, optional verified email, optional complete bank details, and a private logo.

@@ -114,7 +114,7 @@ class GmailSmtpSender:
         self._send(email, "Your Artisan Quote code", *verification_email(code))
 
     def send_reset(self, email: str, url: str) -> None:
-        self._send(email, "Reset your Artisan Quote password", *reset_email(url))
+        self._send(email, "Reset your Artisan Quote PIN", *reset_email(url))
 
     def _send(self, email: str, subject: str, html: str, text: str) -> None:
         username = os.getenv("SMTP_USERNAME")
@@ -141,7 +141,7 @@ class MailjetEmailSender:
         self._send(email, "Your Artisan Quote code", *verification_email(code))
 
     def send_reset(self, email: str, url: str) -> None:
-        self._send(email, "Reset your Artisan Quote password", *reset_email(url))
+        self._send(email, "Reset your Artisan Quote PIN", *reset_email(url))
 
     def _send(self, email: str, subject: str, html: str, plain: str) -> None:
         api_key = os.getenv("MAILJET_API_KEY", "")
@@ -427,7 +427,7 @@ def request_login_email_code(body: EmailRequest, request: Request,
     email = normalize_email(body.email)
     existing = session.scalar(select(Artisan).where(Artisan.email == email))
     if existing is not None and existing.password_hash is not None:
-        raise HTTPException(status_code=409, detail="Sign in with your password")
+        raise HTTPException(status_code=409, detail="Sign in with your PIN")
     ip_hash = digest("ip:" + (request.client.host if request.client else "unknown"))
     current = now()
     email_send_limits(session, email, ip_hash, current)
@@ -487,6 +487,7 @@ def profile(artisan_id: str = Depends(get_current_artisan_id),
             "has_logo": bool(artisan.logo_bytes or artisan.logo_url),
             "email": artisan.email, "email_verified": artisan.email_verified_at is not None,
             "has_password": artisan.password_hash is not None,
+            "has_pin": bool(artisan.password_hash and artisan.password_hash.startswith("scrypt-pin:")),
             "bank_name": artisan.bank_name, "account_name": artisan.account_name,
             "account_number": artisan.account_number,
             "consented": artisan.media_consent_at is not None,
