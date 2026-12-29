@@ -52,6 +52,8 @@ class FakeGateway implements DraftGateway {
   int creates = 0;
   int confirms = 0;
   int answers = 0;
+  bool failAnswer = false;
+  String? answeredField;
   Completer<int>? waitForConfirm;
   bool failCreate = false;
   Completer<DraftData>? waitForCreate;
@@ -72,13 +74,28 @@ class FakeGateway implements DraftGateway {
   }
 
   @override
-  Future<DraftData> answerText(String id, String text) async {
+  Future<DraftData> answerText(
+    String id,
+    String text, [
+    String? questionField,
+  ]) async {
     answers++;
+    answeredField = questionField;
+    if (failAnswer) throw const UnresolvedAnswer();
     return result;
   }
 
   @override
-  Future<DraftData> answerFile(String id, String path) async => result;
+  Future<DraftData> answerFile(
+    String id,
+    String path, [
+    String? questionField,
+  ]) async {
+    answeredField = questionField;
+    if (failAnswer) throw const UnresolvedAnswer();
+    return result;
+  }
+
   @override
   Future<int> confirm(String id) async {
     confirms++;
@@ -551,7 +568,8 @@ void main() {
     await tester.ensureVisible(find.text('Save answer'));
     await tester.tap(find.text('Save answer'));
     await advance(tester);
-    expect(gateway.answers, 1);
+    expect(gateway.answers, 0);
+    expect(gateway.lastPatch, {'customer_name': 'Ada'});
     expect(
       find.text('Check am well'),
       findsOneWidget,
@@ -559,6 +577,187 @@ void main() {
           '${tester.widgetList<Text>(find.byType(Text)).map((e) => e.data).toList()}',
     );
   });
+
+  testWidgets('Missing job item sends text for the specific question', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    await tester.pumpWidget(
+      host(
+        MissingScreen(
+          draft: draft(
+            items: const [],
+            questions: const [
+              DraftQuestion(field: 'items', message: 'What is the work?'),
+            ],
+            ready: false,
+          ),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    await tester.enterText(
+      find.byType(TextField),
+      'Two wardrobes at fifty thousand each',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save answer'));
+    await tester.tap(find.text('Save answer'));
+    await advance(tester);
+    expect(gateway.answeredField, 'items');
+    expect(find.text('Check am well'), findsOneWidget);
+  });
+
+  testWidgets('Missing customer explains that business name is separate', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    await tester.pumpWidget(
+      host(
+        MissingScreen(
+          draft: draft(
+            questions: const [
+              DraftQuestion(
+                field: 'customer_name',
+                message: 'Who is the customer?',
+              ),
+            ],
+            ready: false,
+          ),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    expect(
+      find.textContaining('Your business name is saved separately'),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.byType(TextField),
+      'My business name is Ada Works',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save answer'));
+    await tester.tap(find.text('Save answer'));
+    await advance(tester);
+    expect(gateway.lastPatch, isNull);
+    expect(find.text('My business name is Ada Works'), findsOneWidget);
+    expect(
+      find.textContaining('I could not place that answer'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Typed missing price saves a grouped naira amount directly', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    await tester.pumpWidget(
+      host(
+        MissingScreen(
+          draft: draft(
+            questions: const [
+              DraftQuestion(
+                field: 'items.0.amount',
+                message: 'How much is this item?',
+              ),
+            ],
+            ready: false,
+          ),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '50 000');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save answer'));
+    await tester.tap(find.text('Save answer'));
+    await advance(tester);
+    expect(gateway.answers, 0);
+    expect((gateway.lastPatch!['items'] as List).first['amount'], 50000);
+    expect(find.text('Check am well'), findsOneWidget);
+  });
+
+  testWidgets('Unrecognized answer stays visible and offers manual entry', (
+    tester,
+  ) async {
+    final gateway = FakeGateway()..failAnswer = true;
+    await tester.pumpWidget(
+      host(
+        MissingScreen(
+          draft: draft(
+            items: const [],
+            questions: const [
+              DraftQuestion(field: 'items', message: 'What is the work?'),
+            ],
+            ready: false,
+          ),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'I sell furniture');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save answer'));
+    await tester.tap(find.text('Save answer'));
+    await advance(tester);
+    expect(find.text('I sell furniture'), findsOneWidget);
+    expect(
+      find.text(
+        'I could not place that answer. Try again or tap Fill am myself.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Fill am myself'), findsOneWidget);
+  });
+
+  testWidgets(
+    'answered unclear note advances when next note takes same index',
+    (tester) async {
+      final gateway = FakeGateway()
+        ..result = draft(
+          questions: const [
+            DraftQuestion(field: 'unclear.0', message: 'Clarify hosting cost'),
+          ],
+          unclear: const ['hosting cost'],
+          ready: false,
+        );
+      await tester.pumpWidget(
+        host(
+          MissingScreen(
+            draft: draft(
+              questions: const [
+                DraftQuestion(
+                  field: 'unclear.0',
+                  message: 'Clarify website work',
+                ),
+                DraftQuestion(
+                  field: 'unclear.1',
+                  message: 'Clarify hosting cost',
+                ),
+              ],
+              unclear: const ['website work', 'hosting cost'],
+              ready: false,
+            ),
+            gateway: gateway,
+            device: FakeDevice(),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'Website costs 200000');
+      await tester.pump();
+      await tester.ensureVisible(find.text('Save answer'));
+      await tester.tap(find.text('Save answer'));
+      await advance(tester);
+      expect(find.text('Clarify hosting cost'), findsOneWidget);
+      expect(find.text('Website costs 200000'), findsNothing);
+      expect(find.textContaining('I still need this answer'), findsNothing);
+    },
+  );
 
   testWidgets('Fill am myself adds an item when extraction found none', (
     tester,
@@ -761,21 +960,22 @@ void main() {
     );
     await capture(
       'check',
-      CheckScreen(
-        draft: suggestedDraft,
-        gateway: gateway,
-        device: device,
-      ),
+      CheckScreen(draft: suggestedDraft, gateway: gateway, device: device),
     );
     await tester.tap(find.text('Cabinet'));
     await advance(tester);
     await shot(tester, 'fix-line');
     tester.state<NavigatorState>(find.byType(Navigator)).pop();
     await tester.pumpAndSettle();
-    await capture('check-suggestions', CheckScreen(
-      key: const ValueKey('suggestions-capture'),
-      draft: suggestedDraft, gateway: gateway, device: device,
-    ));
+    await capture(
+      'check-suggestions',
+      CheckScreen(
+        key: const ValueKey('suggestions-capture'),
+        draft: suggestedDraft,
+        gateway: gateway,
+        device: device,
+      ),
+    );
     await tester.drag(find.byType(ListView).first, const Offset(0, -300));
     await tester.pumpAndSettle();
     await shot(tester, 'check-suggestions');

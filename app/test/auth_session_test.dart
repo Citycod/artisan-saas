@@ -10,6 +10,52 @@ import 'package:http/testing.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'saved PIN and business use their response without another profile GET',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final store = AuthSessionStore.instance;
+      await store.clear();
+      await store.saveTokens({
+        'access_token': 'saved-access',
+        'refresh_token': 'saved-refresh',
+        'expires_in': 900,
+      });
+      final paths = <String>[];
+      final client = MockClient((request) async {
+        paths.add('${request.method} ${request.url.path}');
+        if (request.url.path == '/auth/pin/set') {
+          return http.Response(
+            '{"has_pin":true,"business_name":null,"trade":null}',
+            200,
+          );
+        }
+        if (request.method == 'PATCH' && request.url.path == '/profile') {
+          return http.Response(
+            '{"has_pin":true,"business_name":"Ada Works","trade":"Tailor"}',
+            200,
+          );
+        }
+        throw StateError('Extra profile GET after a successful save');
+      });
+      final gateway = HttpAuthGateway(
+        baseUri: Uri.parse('https://example.com'),
+        client: client,
+      );
+      expect((await gateway.setPinAndReturnProfile('1234'))['has_pin'], isTrue);
+      expect(
+        (await gateway.saveProfileAndReturn(
+          'Ada Works',
+          'Tailor',
+        ))['business_name'],
+        'Ada Works',
+      );
+      expect(paths, ['POST /auth/pin/set', 'PATCH /profile']);
+      await store.clear();
+      client.close();
+    },
+  );
+
   test('PIN client uses PIN routes and keeps legacy login separate', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final store = AuthSessionStore.instance;

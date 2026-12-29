@@ -127,6 +127,21 @@ class _FlakyProfileAuth extends _NamedAuth {
   }
 }
 
+class _BusinessSavedAuth extends FakeAuth {
+  @override
+  Future<Map<String, dynamic>> saveProfileAndReturn(
+    String name,
+    String trade,
+  ) async {
+    await saveProfile(name, trade);
+    return {'business_name': name, 'trade': trade, 'consented': false};
+  }
+
+  @override
+  Future<Map<String, dynamic>> profile() async =>
+      throw const AuthFailure('A second profile request failed');
+}
+
 class _NoUpdate implements AppVersionGateway {
   @override
   Future<AppUpdateNotice?> check() async => null;
@@ -195,6 +210,28 @@ void main() {
     expect(find.text('Uplix Tech Solutions'), findsOneWidget);
     expect(gateway.calls, 2);
   });
+
+  testWidgets(
+    'saved business proceeds even if a later profile GET would fail',
+    (tester) async {
+      final gateway = _BusinessSavedAuth();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AuthScreens(
+            gateway: gateway,
+            initialStep: AuthStep.business,
+            onComplete: () {},
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField).first, 'Ada Works');
+      await tester.tap(find.text('Tailor'));
+      await tester.tap(find.text('Finish'));
+      await tester.pump();
+      expect(gateway.name, 'Ada Works');
+      expect(find.text('Your information'), findsOneWidget);
+    },
+  );
 
   testWidgets('signed-in Home uses the saved business name', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});

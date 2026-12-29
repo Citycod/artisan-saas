@@ -73,8 +73,10 @@ def test_four_digit_pin_is_required_and_stored_with_keyed_hash(auth):
     for invalid in ("123", "12345", "12a4", "abcd"):
         assert client.post("/auth/pin/set", headers=headers,
                            json={"pin": invalid}).status_code == 422
-    assert client.post("/auth/pin/set", headers=headers,
-                       json={"pin": "0123"}).status_code == 200
+    saved = client.post("/auth/pin/set", headers=headers, json={"pin": "0123"})
+    assert saved.status_code == 200
+    assert saved.json()["has_pin"] is True
+    assert saved.json()["business_name"] is None
     assert client.get("/profile", headers=headers).json()["has_pin"] is True
     with next(sessions()) as session:
         artisan = session.scalar(select(Artisan).where(Artisan.email == "pin@example.com"))

@@ -88,4 +88,26 @@ void main() {
       gateway.dispose();
     }
   });
+
+  test(
+    'question answer carries its field and explains an unresolved answer',
+    () async {
+      final gateway = HttpDraftGateway(
+        client: MockClient((request) async {
+          expect(request.url.path, '/drafts/d1');
+          expect(request.body, contains('question_field'));
+          expect(request.body, contains('items'));
+          return http.Response(
+            '{"detail":"Answer did not resolve the question"}',
+            422,
+          );
+        }),
+      );
+      await expectLater(
+        gateway.answerText('d1', 'Two wardrobes', 'items'),
+        throwsA(isA<UnresolvedAnswer>()),
+      );
+      gateway.dispose();
+    },
+  );
 }

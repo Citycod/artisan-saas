@@ -49,7 +49,7 @@ abstract final class AppCopy {
   static const uploadFailed = 'Upload failed';
   static const retry = 'Try again';
   static const later = 'Later';
-  static const missingTitle = 'One thing remain.';
+  static const missingTitle = 'Finish your quote';
   static const saveAnswer = 'Save answer';
   static const talkAnswer = 'Talk the answer';
   static const checkTitle = 'Check am well';

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from .auth import (ACCESS_LIFETIME, EmailSender, _new_tokens, _tokens_response,
                    _utc, digest, get_current_artisan_id, get_email_sender,
-                   normalize_email, token_digest)
+                   normalize_email, profile as artisan_profile, token_digest)
 from .db import get_session
 from .tables import Artisan, AuthSession, PasswordLoginFailure, PasswordReset, now
 
@@ -109,7 +109,8 @@ def set_password(body: SetPassword, artisan_id: str = Depends(get_current_artisa
 @router.post("/auth/pin/set")
 def set_pin(body: SetPin, artisan_id: str = Depends(get_current_artisan_id),
             session: Session = Depends(get_session)) -> dict:
-    return set_password(SetPassword(password=body.pin), artisan_id, session)
+    set_password(SetPassword(password=body.pin), artisan_id, session)
+    return artisan_profile(artisan_id, session)
 
 
 @router.post("/auth/password/login")

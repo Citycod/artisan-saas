@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from draft_api.db import get_session
 from draft_api.extractor import RevisionInstruction
 from draft_api.main import app, get_extractor, get_revision_extractor
-from draft_api.models import ExtractedDraft
+from draft_api.models import ExtractedDraft, LineItem
 from draft_api.storage import get_current_artisan_id
 from draft_api.tables import WrongQuoteReport
 
@@ -353,6 +353,63 @@ def test_voice_answer_fills_only_missing_draft_price(setup):
     assert answer["workmanship"] == 500_000
     quote = client.post("/quotes", json={"draft_id": draft["id"]})
     assert quote.status_code == 200
+
+
+def test_answer_adds_missing_item_from_text_or_voice_without_replacing_other_facts(setup):
+    client, fake = setup
+    fake.draft = {**BASE, "items": [], "stated_total": None}
+    fake.revision = RevisionInstruction(
+        field="items", new_number=None, new_text=None, unclear=None,
+        new_item=LineItem(description="Wardrobe", quantity=2, unit="piece",
+                          unit_price=50_000, amount=100_000),
+    )
+    for send in (lambda draft_id: client.patch(f"/drafts/{draft_id}", data={
+                    "text": "Two wardrobes at fifty thousand each", "question_field": "items"}),
+                 lambda draft_id: client.patch(f"/drafts/{draft_id}",
+                    data={"question_field": "items"},
+                    files={"file": ("answer.opus", b"OggS" + b"0" * 20 + b"OpusHead")})):
+        created = make_draft(client)
+        response = send(created["id"])
+        assert response.status_code == 200
+        body = response.json()
+        assert body["items"][0]["description"] == "Wardrobe"
+        assert body["items"][0]["line_total"] == 100_000
+        assert body["items"][0]["amount"] is None
+        assert body["customer_name"] == "Mr A"
+        assert fake.revision_calls[-1]["context"]["answering_question"]["field"] == "items"
+
+
+def test_unrecognized_answer_does_not_add_unclear_or_repeat_same_question(setup):
+    client, fake = setup
+    fake.draft = {**BASE, "items": [], "stated_total": None}
+    fake.revision = RevisionInstruction(field=None, new_number=None,
+                                        new_text=None, unclear="not enough information")
+    created = make_draft(client)
+    response = client.patch(f"/drafts/{created['id']}", data={
+        "text": "I sell furniture", "question_field": "items"})
+    assert response.status_code == 422
+    saved = client.patch(f"/drafts/{created['id']}", json={}).json()
+    assert saved["items"] == []
+    assert saved["unclear"] == []
+
+
+def test_answering_unclear_item_adds_it_and_moves_to_next_note(setup):
+    client, fake = setup
+    fake.draft = {**BASE, "items": [], "stated_total": None,
+                  "unclear": ["website work", "hosting cost"]}
+    fake.revision = RevisionInstruction(
+        field="items", new_number=None, new_text=None, unclear=None,
+        new_item=LineItem(description="Website", quantity=1, unit=None,
+                          unit_price=None, amount=200_000),
+    )
+    draft = make_draft(client)
+    response = client.patch(f"/drafts/{draft['id']}", data={
+        "text": "Website work costs 200000 naira", "question_field": "unclear.0"})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["items"][0]["line_total"] == 200_000
+    assert result["unclear"] == ["hosting cost"]
+    assert [question["field"] for question in result["questions"]] == ["unclear.0"]
 
 
 def test_file_answer_and_unclear_answer(setup):

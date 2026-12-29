@@ -204,10 +204,9 @@ class _AuthScreensState extends State<AuthScreens> {
       setState(() => _error = 'PINs do not match.');
       return;
     }
-    await widget.gateway.setPin(_password.text);
+    final profile = await widget.gateway.setPinAndReturnProfile(_password.text);
     _password.clear();
     _confirmPassword.clear();
-    final profile = await widget.gateway.profile();
     widget.sessionProfile?.profile = profile;
     if (!mounted) return;
     if (profile['business_name'] == null || profile['trade'] == null) {
@@ -236,14 +235,39 @@ class _AuthScreensState extends State<AuthScreens> {
       setState(() => _error = 'Enter your business name and work.');
       return;
     }
-    await widget.gateway.saveProfile(name, work);
-    if (_logoPath != null) await widget.gateway.uploadLogo(_logoPath!);
+    final profile = await widget.gateway.saveProfileAndReturn(name, work);
+    widget.sessionProfile?.profile = profile;
+    var optionalStepFailed = false;
+    if (_logoPath != null) {
+      try {
+        await widget.gateway.uploadLogo(_logoPath!);
+      } catch (_) {
+        optionalStepFailed = true;
+      }
+    }
     if (!mounted) return;
     if (_email.text.trim().isNotEmpty && _email.text.trim() != _verifiedEmail) {
-      await showEmailVerification(context, widget.gateway, _email.text.trim());
+      try {
+        await showEmailVerification(
+          context,
+          widget.gateway,
+          _email.text.trim(),
+        );
+      } catch (_) {
+        optionalStepFailed = true;
+      }
     }
-    await widget.sessionProfile?.loadProfile();
-    if (mounted) setState(() => _step = AuthStep.privacy);
+    if (!mounted) return;
+    setState(() => _step = AuthStep.privacy);
+    if (optionalStepFailed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Business saved. Add logo or email later in Your business.',
+          ),
+        ),
+      );
+    }
   });
 
   Future<void> _savePrivacy() => _perform(() async {

@@ -174,8 +174,12 @@ async def patch_draft(draft_id: str, request: Request, session: Session = Depend
         changes = []
     elif content_type in {"multipart/form-data", "application/x-www-form-urlencoded"}:
         form = await request.form()
-        if any(name not in {"text", "file"} for name in form.keys()):
+        if any(name not in {"text", "file", "question_field"} for name in form.keys()):
             raise HTTPException(status_code=400, detail="Send text or one file")
+        question_field = form.get("question_field")
+        if question_field is not None and (not isinstance(question_field, str) or
+                question_field not in {q.field for q in calculate(current).questions}):
+            raise HTTPException(status_code=400, detail="Question is no longer open")
         text = form.get("text")
         file = form.get("file")
         if text is not None and not isinstance(text, str):
@@ -190,14 +194,25 @@ async def patch_draft(draft_id: str, request: Request, session: Session = Depend
         if extractor is None:
             raise HTTPException(status_code=502, detail="Extraction is unavailable")
         try:
+            context = revision_context(current)
+            if question_field is not None:
+                context["answering_question"] = next(q.model_dump() for q in
+                    calculate(current).questions if q.field == question_field)
             instruction = await extractor.extract_revision(
-                text=text, data=data, mime_type=mime_type, context=revision_context(current)
+                text=text, data=data, mime_type=mime_type, context=context
             )
             extracted, changes = apply_revision(
-                current, instruction, clear_stated_total=False
+                current, instruction, clear_stated_total=False,
+                answering_question=question_field,
             )
         except (ProviderFailure, ValidationError):
             raise HTTPException(status_code=502, detail="Extraction failed") from None
+        unclear_resolved = (question_field is not None and question_field.startswith("unclear.")
+                            and len(extracted.unclear) < len(current.unclear))
+        if question_field is not None and (extracted == current or
+                (not unclear_resolved and question_field in
+                 {q.field for q in calculate(extracted).questions})):
+            raise HTTPException(status_code=422, detail="Answer did not resolve the question")
     else:
         raise HTTPException(status_code=415, detail="Use JSON or form data")
     result = calculate(extracted)

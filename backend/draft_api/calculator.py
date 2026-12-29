@@ -11,7 +11,7 @@ def calculate(draft: ExtractedDraft) -> DraftResponse:
         questions.append(Question(field=field, message=message))
 
     if not draft.customer_name or not draft.customer_name.strip():
-        ask("customer_name", "Wetin be your customer name?")
+        ask("customer_name", "Who is this quote for? Enter the customer's name.")
     if not draft.items:
         ask("items", "Wetin be the work and the items?")
 

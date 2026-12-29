@@ -48,13 +48,37 @@ def diff_drafts(base: ExtractedDraft, revised: ExtractedDraft) -> list[dict]:
 
 
 def apply_revision(base: ExtractedDraft, instruction: RevisionInstruction, *,
-                   clear_stated_total: bool = True) -> tuple[ExtractedDraft, list[dict]]:
+                   clear_stated_total: bool = True,
+                   answering_question: str | None = None) -> tuple[ExtractedDraft, list[dict]]:
     """Apply one allowlisted field only. An unclear instruction changes nothing."""
     data = deepcopy(base.model_dump(mode="json"))
     field = instruction.field
     if instruction.unclear or not field:
+        if answering_question is not None:
+            return base, []
         data["unclear"].append(instruction.unclear or "the change")
         return ExtractedDraft.model_validate(data), []
+
+    if (field == "items" and answering_question is not None and
+            (answering_question == "items" or answering_question.startswith("unclear.")) and
+            instruction.new_item is not None):
+        item = instruction.new_item.model_dump(mode="json")
+        if not item["description"] or not item["description"].strip():
+            return base, []
+        # The model may calculate a line amount despite being told not to.
+        # Let the calculator derive it from a complete quantity and unit price.
+        if item["quantity"] is not None and item["unit_price"] is not None:
+            product = Decimal(item["quantity"]) * item["unit_price"]
+            if item["amount"] is not None and Decimal(item["amount"]) == product:
+                item["amount"] = None
+        index = len(data["items"])
+        data["items"].append(item)
+        if answering_question.startswith("unclear."):
+            unclear_index = int(answering_question.split(".")[1])
+            if unclear_index < len(data["unclear"]):
+                data["unclear"].pop(unclear_index)
+        return ExtractedDraft.model_validate(data), [
+            {"field": f"items.{index}", "old": None, "new": item}]
 
     parts = field.split(".")
     target = data
@@ -67,6 +91,8 @@ def apply_revision(base: ExtractedDraft, instruction: RevisionInstruction, *,
         target = data["items"][int(parts[1])]
         name = parts[2]
     else:
+        if answering_question is not None:
+            return base, []
         data["unclear"].append("the field to change")
         return ExtractedDraft.model_validate(data), []
 
@@ -84,6 +110,8 @@ def apply_revision(base: ExtractedDraft, instruction: RevisionInstruction, *,
     if (replacement is None and not (instruction.remove and name in removable)) or (
         isinstance(replacement, (int, Decimal)) and replacement <= 0
     ):
+        if answering_question is not None:
+            return base, []
         data["unclear"].append("the new value")
         return ExtractedDraft.model_validate(data), []
 
@@ -94,6 +122,8 @@ def apply_revision(base: ExtractedDraft, instruction: RevisionInstruction, *,
         data["stated_total"] = None
     if data["unclear"]:
         index = instruction.resolves_unclear_index
+        if index is None and answering_question and answering_question.startswith("unclear."):
+            index = int(answering_question.split(".")[1])
         if index is not None and 0 <= index < len(data["unclear"]):
             data["unclear"].pop(index)
     return ExtractedDraft.model_validate(data), [{"field": field, "old": old, "new": target[name]}]

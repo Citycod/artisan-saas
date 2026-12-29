@@ -33,10 +33,12 @@ class RevisionInstruction(BaseModel):
     use_calculated_total: bool = False
     remove: bool = False
     resolves_unclear_index: int | None = None
+    new_item: LineItem | None = None
 
 
 class ProviderRevisionInstruction(RevisionInstruction):
     model_config = ConfigDict(extra="ignore")
+    new_item: ProviderLineItem | None = None
 
 
 class Extractor(Protocol):
@@ -130,6 +132,14 @@ do not copy a number unless the user said it. For explicit removal of transport 
 set remove to true and that field; do not use zero as a removal signal.
 If a clear answer resolves an entry in the indexed open_questions unclear list, set
 resolves_unclear_index to that unclear index. Do not clear unrelated unclear entries.
+When answering_question is present in current_quote_data, the source answers that exact
+question. Use its field to interpret a short answer such as a customer name or price.
+If the question field is items or an unclear note that describes a new job item,
+set field to items
+and put only explicitly spoken item details in new_item. Unknown price or quantity is null.
+Use the job name alone as new_item.description; keep the number in new_item.quantity.
+Leave new_item.amount null when only quantity and unit price were spoken. Code calculates it.
+Do not add an item for an unrelated or unclear answer. Do not replace existing items.
 If no single clear change exists, set field and both values to null and explain in unclear.
 Never calculate totals or line amounts.
 """

@@ -10,6 +10,10 @@ class UploadFailure implements Exception {
   const UploadFailure();
 }
 
+class UnresolvedAnswer implements Exception {
+  const UnresolvedAnswer();
+}
+
 class DraftQuestion {
   const DraftQuestion({required this.field, required this.message});
   final String field;
@@ -141,8 +145,8 @@ abstract class DraftGateway {
   Future<DraftData> createText(String text);
   Future<DraftData> createFile(String path);
   Future<DraftData> patch(String id, Map<String, dynamic> fields);
-  Future<DraftData> answerText(String id, String text);
-  Future<DraftData> answerFile(String id, String path);
+  Future<DraftData> answerText(String id, String text, [String? questionField]);
+  Future<DraftData> answerFile(String id, String path, [String? questionField]);
   Future<int> confirm(String id);
 }
 
@@ -170,6 +174,10 @@ class HttpDraftGateway implements DraftGateway {
   Uri _uri(String path) => _baseUri.resolve(path);
 
   Future<Map<String, dynamic>> _read(http.Response response) async {
+    if (response.statusCode == 422 &&
+        response.body.contains('Answer did not resolve the question')) {
+      throw const UnresolvedAnswer();
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw const UploadFailure();
     }
@@ -184,6 +192,7 @@ class HttpDraftGateway implements DraftGateway {
     String path, {
     String? text,
     String? filePath,
+    String? questionField,
     String method = 'POST',
   }) async {
     try {
@@ -191,6 +200,9 @@ class HttpDraftGateway implements DraftGateway {
       final request = http.MultipartRequest(method, _uri(path));
       AuthSessionStore.instance.authorize(request);
       if (text != null) request.fields['text'] = text;
+      if (questionField != null) {
+        request.fields['question_field'] = questionField;
+      }
       if (filePath != null) {
         request.files.add(await http.MultipartFile.fromPath('file', filePath));
       }
@@ -199,6 +211,8 @@ class HttpDraftGateway implements DraftGateway {
         await http.Response.fromStream(streamed).timeout(_timeout),
       );
     } on UploadFailure {
+      rethrow;
+    } on UnresolvedAnswer {
       rethrow;
     } catch (_) {
       throw const UploadFailure();
@@ -237,15 +251,31 @@ class HttpDraftGateway implements DraftGateway {
   Future<DraftData> patch(String id, Map<String, dynamic> fields) async =>
       DraftData.fromJson(await _sendJson('PATCH', '/drafts/$id', fields));
   @override
-  Future<DraftData> answerText(String id, String text) async =>
-      DraftData.fromJson(
-        await _sendMultipart('/drafts/$id', text: text, method: 'PATCH'),
-      );
+  Future<DraftData> answerText(
+    String id,
+    String text, [
+    String? questionField,
+  ]) async => DraftData.fromJson(
+    await _sendMultipart(
+      '/drafts/$id',
+      text: text,
+      questionField: questionField,
+      method: 'PATCH',
+    ),
+  );
   @override
-  Future<DraftData> answerFile(String id, String path) async =>
-      DraftData.fromJson(
-        await _sendMultipart('/drafts/$id', filePath: path, method: 'PATCH'),
-      );
+  Future<DraftData> answerFile(
+    String id,
+    String path, [
+    String? questionField,
+  ]) async => DraftData.fromJson(
+    await _sendMultipart(
+      '/drafts/$id',
+      filePath: path,
+      questionField: questionField,
+      method: 'PATCH',
+    ),
+  );
   @override
   Future<int> confirm(String id) async =>
       (await _sendJson('POST', '/quotes', {'draft_id': id}))['number'] as int;

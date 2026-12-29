@@ -683,9 +683,25 @@ class _MissingScreenState extends State<MissingScreen>
         );
       } else {
         setState(() {
+          final sameQuestion =
+              _draft.questions.isNotEmpty &&
+              next.questions.first.field == _draft.questions.first.field &&
+              next.questions.first.message == _draft.questions.first.message;
           _draft = next;
-          _answer.clear();
+          if (sameQuestion) {
+            _message =
+                'I still need this answer. Try again or tap Fill am myself.';
+          } else {
+            _answer.clear();
+          }
         });
+      }
+    } on UnresolvedAnswer {
+      if (mounted) {
+        setState(
+          () => _message =
+              'I could not place that answer. Try again or tap Fill am myself.',
+        );
       }
     } catch (_) {
       if (mounted) setState(() => _message = AppCopy.uploadFailed);
@@ -695,7 +711,11 @@ class _MissingScreenState extends State<MissingScreen>
   }
 
   Future<DraftData> _sendAnswerFile(String path) async {
-    final updated = await widget.gateway.answerFile(_draft.id, path);
+    final updated = await widget.gateway.answerFile(
+      _draft.id,
+      path,
+      _draft.questions.first.field,
+    );
     try {
       await File(path).delete();
     } catch (_) {}
@@ -863,6 +883,43 @@ class _MissingScreenState extends State<MissingScreen>
     await _submit(() => widget.gateway.patch(_draft.id, patch));
   }
 
+  Future<DraftData> _typedAnswer() {
+    final answer = _answer.text.trim();
+    final field = _draft.questions.first.field;
+    if (field == 'customer_name') {
+      if (RegExp(
+        r'^(my\s+(business|company)|business\s+name)\b',
+        caseSensitive: false,
+      ).hasMatch(answer)) {
+        throw const UnresolvedAnswer();
+      }
+      return widget.gateway.patch(_draft.id, {'customer_name': answer});
+    }
+    if (RegExp(r'^₦?\s*[0-9][0-9,.\s]*$').hasMatch(answer)) {
+      int amount;
+      try {
+        amount = parseNaira(answer);
+      } on FormatException {
+        throw const UnresolvedAnswer();
+      }
+      if (amount <= 0) throw const UnresolvedAnswer();
+      if (field == 'workmanship' || field == 'transport') {
+        return widget.gateway.patch(_draft.id, {field: amount});
+      }
+      final itemField = RegExp(r'^items\.(\d+)\.(amount|unit_price)$')
+          .firstMatch(field);
+      if (itemField != null) {
+        final index = int.parse(itemField.group(1)!);
+        if (index < _draft.items.length) {
+          final items = _draft.items.map((item) => item.toJson()).toList();
+          items[index][itemField.group(2)!] = amount;
+          return widget.gateway.patch(_draft.id, {'items': items});
+        }
+      }
+    }
+    return widget.gateway.answerText(_draft.id, answer, field);
+  }
+
   @override
   Widget build(BuildContext context) {
     final question = _draft.questions.isEmpty ? null : _draft.questions.first;
@@ -880,6 +937,22 @@ class _MissingScreenState extends State<MissingScreen>
                 padding: const EdgeInsets.all(20),
                 children: [
                   if (question != null) _Notice(title: question.message),
+                  if (question?.field == 'customer_name')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Your business name is saved separately. Enter the customer name for this quote.',
+                        style: AppTheme.text(14, color: AppColors.mutedOnDeep),
+                      ),
+                    ),
+                  if (_draft.transcript?.trim().isNotEmpty == true)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        'I heard: ${_draft.transcript!.trim()}',
+                        style: AppTheme.text(14, color: AppColors.mutedOnDeep),
+                      ),
+                    ),
                   const SizedBox(height: 18),
                   if (mismatch) ...[
                     AppButton(
@@ -949,12 +1022,7 @@ class _MissingScreenState extends State<MissingScreen>
                     label: AppCopy.saveAnswer,
                     onPressed: _busy || _answer.text.trim().isEmpty
                         ? null
-                        : () => _submit(
-                            () => widget.gateway.answerText(
-                              _draft.id,
-                              _answer.text.trim(),
-                            ),
-                          ),
+                        : () => _submit(_typedAnswer),
                   ),
                   const SizedBox(height: 10),
                   AppButton(

@@ -118,9 +118,22 @@ abstract class AuthGateway {
       loginWithPassword(email, password);
   Future<void> setPassword(String password) async {}
   Future<void> setPin(String pin) => setPassword(pin);
+  Future<Map<String, dynamic>> setPinAndReturnProfile(String pin) async {
+    await setPin(pin);
+    return profile();
+  }
+
   Future<void> requestPasswordReset(String email) async {}
   Future<Map<String, dynamic>> profile();
   Future<void> saveProfile(String name, String trade);
+  Future<Map<String, dynamic>> saveProfileAndReturn(
+    String name,
+    String trade,
+  ) async {
+    await saveProfile(name, trade);
+    return profile();
+  }
+
   Future<void> uploadLogo(String path);
   Future<void> savePrivacy({required bool keepMedia});
   Future<void> logout();
@@ -291,6 +304,10 @@ class HttpAuthGateway implements AuthGateway {
       _request('POST', '/auth/pin/set', {'pin': pin});
 
   @override
+  Future<Map<String, dynamic>> setPinAndReturnProfile(String pin) =>
+      _request('POST', '/auth/pin/set', {'pin': pin});
+
+  @override
   Future<void> setPassword(String password) async =>
       _request('POST', '/auth/password/set', {'password': password});
 
@@ -304,6 +321,12 @@ class HttpAuthGateway implements AuthGateway {
   @override
   Future<void> saveProfile(String name, String trade) async =>
       _request('PATCH', '/profile', {'business_name': name, 'trade': trade});
+
+  @override
+  Future<Map<String, dynamic>> saveProfileAndReturn(
+    String name,
+    String trade,
+  ) => _request('PATCH', '/profile', {'business_name': name, 'trade': trade});
 
   @override
   Future<void> saveBank(
