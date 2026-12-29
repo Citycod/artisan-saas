@@ -26,3 +26,4 @@
 - Home keeps a previously saved voice note if Talk again cannot start. The first-launch product name now reads Artisan Quote. No new dependencies or backend changes were needed.
 - The source is version `0.1.0+8` for a new signed tester build. A full real-phone pass through registration, recording, quote correction, PDF sharing and returning to the app is still needed before calling the app production ready.
 - Backend tests: `96 passed, 2 warnings`. Flutter analysis: `No issues found!`. Flutter tests: `100 passed`. New captures: `app/screenshots/partb-missing.png`, `partb-missing-mismatch.png`, and `partb-success.png`.
+- Shorebird `0.1.0+8` signed release was published; Android verified `com.citycod.artisanquote`, version code 8, and the same signing certificate as v7. `adb install -r` succeeded over v7, the app launched, and the hosted `/health` endpoint returned HTTP 200. The public download remains v6 pending real-phone checks.
