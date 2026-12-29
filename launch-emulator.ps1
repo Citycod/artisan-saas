@@ -10,6 +10,8 @@ if (-not $sdkRoot -or -not (Test-Path -LiteralPath (Join-Path $sdkRoot 'emulator
 }
 $emulator = Join-Path $sdkRoot 'emulator\emulator.exe'
 $adb = Join-Path $sdkRoot 'platform-tools\adb.exe'
+$env:ANDROID_HOME = $sdkRoot
+$env:ANDROID_SDK_ROOT = $sdkRoot
 $avdIndex = Join-Path (Join-Path $env:USERPROFILE '.android\avd') "$AvdName.ini"
 if (-not (Test-Path -LiteralPath $emulator) -or
     -not (Test-Path -LiteralPath $adb) -or
@@ -50,18 +52,20 @@ $otherSettings = if (Test-Path -LiteralPath $windowSettings) {
 Write-Host "Reset emulator window to (40, 40) at 25% scale: $windowSettings"
 
 if (-not $PrepareOnly) {
-    Start-Process -FilePath $emulator -ArgumentList @('-avd', $AvdName) -WindowStyle Normal
+    $emulatorProcess = Start-Process -FilePath $emulator -ArgumentList @('-avd', $AvdName) -WindowStyle Normal -PassThru
     $windowCode = @'
 using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class EmulatorWindowFix {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     public delegate bool WindowCallback(IntPtr handle, IntPtr data);
     [DllImport("user32.dll")] public static extern bool EnumWindows(WindowCallback callback, IntPtr data);
     [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr handle, StringBuilder text, int length);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr handle);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr handle, int command);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr handle, int x, int y, int width, int height, bool repaint);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr handle, out Rect bounds);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
     public static IntPtr Find() {
         IntPtr match = IntPtr.Zero;
@@ -85,16 +89,22 @@ public static class EmulatorWindowFix {
     $width = [Math]::Min(390, $area.Width - 80)
     $height = [Math]::Min(610, $area.Height - 80)
     for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if ($emulatorProcess.HasExited) {
+            throw "The emulator exited with code $($emulatorProcess.ExitCode) before its window opened."
+        }
         $window = [EmulatorWindowFix]::Find()
         if ($window -ne [IntPtr]::Zero) {
             [EmulatorWindowFix]::ShowWindow($window, 9) | Out-Null
-            [EmulatorWindowFix]::MoveWindow($window, $area.Left + 40,
-                $area.Top + 40, $width, $height, $true) | Out-Null
+            $moved = [EmulatorWindowFix]::MoveWindow($window, $area.Left + 40,
+                $area.Top + 40, $width, $height, $true)
+            if (-not $moved) { throw 'Windows refused to move the emulator window.' }
+            $bounds = New-Object EmulatorWindowFix+Rect
+            [EmulatorWindowFix]::GetWindowRect($window, [ref]$bounds) | Out-Null
             [EmulatorWindowFix]::SetForegroundWindow($window) | Out-Null
-            Write-Host "Started $AvdName inside the desktop at $width x $height."
+            Write-Host "Started $AvdName at ($($bounds.Left), $($bounds.Top)); window $($bounds.Right - $bounds.Left) x $($bounds.Bottom - $bounds.Top)."
             return
         }
         Start-Sleep -Seconds 1
     }
-    Write-Warning 'Emulator started but its desktop window was not visible. Run this launcher from your own PowerShell window.'
+    Write-Warning 'The emulator is running, but its desktop window was not found. Check whether Android Studio embedded it in Running Devices.'
 }
