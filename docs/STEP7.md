@@ -39,6 +39,10 @@ Distribute only the APK path printed by Shorebird; a separate Flutter build cann
 
 The signed tester release is `0.1.0+6`. Its APK is published as a GitHub prerelease asset at `https://github.com/Citycod/artisanpage/releases/download/v0.1.0-build6/app-release.apk`, and the landing page points to it. Android reports package `com.citycod.artisanquote`, version code 6, and one valid signer. Real-phone validation remains pending.
 
+## Local signed candidate, 29 Dec 2026
+
+Shorebird `0.1.0+7` includes the missing-answer and business setup corrections. Its signed APK is at `app/build/app/outputs/flutter-apk/app-release.apk`. It installed over the emulator's prior signed app without clearing data and launched as version code 7. The landing page remains on version 6 while the new voice and sign-up flows await a real-phone check.
+
 ## Update and OTP verification, 27 Dec 2026
 
 - `shorebird doctor`: no issues. Shorebird release `0.1.0+2` published successfully with Flutter 3.50.4 and the existing signing setup. The APK is at `app/build/app/outputs/flutter-apk/app-release.apk` (63.0 MB).
