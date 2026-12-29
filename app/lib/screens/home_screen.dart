@@ -169,14 +169,14 @@ class _HomeScreenState extends State<HomeScreen>
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      if (_path != null) {
-        final previous = _path!;
-        _path = null;
+      final previous = _path;
+      await _device.startRecording();
+      _path = null;
+      if (previous != null) {
         unawaited(
           File(previous).delete().then<void>((_) {}, onError: (Object _) {}),
         );
       }
-      await _device.startRecording();
       if (!_appActive || !_routeVisible) {
         _path = await _device.stopRecording();
         if (mounted) setState(() => _state = HomeVisualState.recorded);

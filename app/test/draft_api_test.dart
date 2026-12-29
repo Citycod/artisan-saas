@@ -75,6 +75,19 @@ void main() {
     gateway.dispose();
   });
 
+  test('confirmation keeps the quote ID for immediate viewing', () async {
+    final gateway = HttpDraftGateway(
+      client: MockClient((request) async {
+        expect(request.url.path, '/quotes');
+        return http.Response('{"id":"q-123","number":42}', 200);
+      }),
+    );
+    final quote = await gateway.confirmWithDetails('d1');
+    expect(quote.id, 'q-123');
+    expect(quote.number, 42);
+    gateway.dispose();
+  });
+
   test('network and server failures become UploadFailure', () async {
     for (final client in [
       MockClient((_) async => throw const SocketException('offline')),

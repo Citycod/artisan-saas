@@ -5,12 +5,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/capture_device.dart';
 import '../data/draft_api.dart';
+import '../data/quote_api.dart';
 import '../data/naira_input.dart';
 import '../l10n/app_copy.dart';
 import '../navigation/capture_route_observer.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
+import 'quote_screens.dart';
 
 const _removeItem = _RemoveItem();
 
@@ -217,10 +219,16 @@ class _CheckScreenState extends State<CheckScreen>
       _message = null;
     });
     try {
-      final number = await widget.gateway.confirm(_draft.id);
+      final quote = await widget.gateway.confirmWithDetails(_draft.id);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => SuccessScreen(number: number)),
+        MaterialPageRoute<void>(
+          builder: (_) => SuccessScreen(
+            number: quote.number,
+            quoteId: quote.id,
+            device: widget.device,
+          ),
+        ),
       );
     } catch (_) {
       if (mounted) {
@@ -893,7 +901,17 @@ class _MissingScreenState extends State<MissingScreen>
       ).hasMatch(answer)) {
         throw const UnresolvedAnswer();
       }
-      return widget.gateway.patch(_draft.id, {'customer_name': answer});
+      final looksLikeName =
+          answer.length <= 80 &&
+          !RegExp(r'\d').hasMatch(answer) &&
+          answer.split(RegExp(r'\s+')).length <= 5 &&
+          !RegExp(
+            r'\b(for|cost|price|website|work|build)\b',
+            caseSensitive: false,
+          ).hasMatch(answer);
+      if (looksLikeName) {
+        return widget.gateway.patch(_draft.id, {'customer_name': answer});
+      }
     }
     if (RegExp(r'^₦?\s*[0-9][0-9,.\s]*$').hasMatch(answer)) {
       int amount;
@@ -936,6 +954,15 @@ class _MissingScreenState extends State<MissingScreen>
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  Text(
+                    '${_draft.questions.length} ${_draft.questions.length == 1 ? 'answer' : 'answers'} left',
+                    style: AppTheme.text(
+                      14,
+                      color: AppColors.highlight,
+                      weight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   if (question != null) _Notice(title: question.message),
                   if (question?.field == 'customer_name')
                     Padding(
@@ -955,6 +982,15 @@ class _MissingScreenState extends State<MissingScreen>
                     ),
                   const SizedBox(height: 18),
                   if (mismatch) ...[
+                    Text(
+                      'You said ${money(_draft.statedTotal)}. Your quote adds up to ${money(_draft.total)}.',
+                      style: AppTheme.text(
+                        16,
+                        color: AppColors.paper,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     AppButton(
                       label: AppCopy.useCalculatedTotal,
                       onPressed: _busy
@@ -1002,52 +1038,55 @@ class _MissingScreenState extends State<MissingScreen>
                     ),
                     const SizedBox(height: 18),
                   ],
-                  TextField(
-                    controller: _answer,
-                    maxLines: 4,
-                    minLines: 3,
-                    onChanged: (_) => setState(() {}),
-                    style: AppTheme.text(17, color: AppColors.ink),
-                    decoration: InputDecoration(
-                      filled: true,
-                      fillColor: AppColors.paper,
-                      hintText: 'Type your answer',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
+                  if (!mismatch) ...[
+                    TextField(
+                      controller: _answer,
+                      maxLines: 4,
+                      minLines: 3,
+                      onChanged: (_) => setState(() {}),
+                      style: AppTheme.text(17, color: AppColors.ink),
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: AppColors.paper,
+                        hintText: 'Type your answer',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  AppButton(
-                    label: AppCopy.saveAnswer,
-                    onPressed: _busy || _answer.text.trim().isEmpty
-                        ? null
-                        : () => _submit(_typedAnswer),
-                  ),
-                  const SizedBox(height: 10),
-                  AppButton(
-                    label: 'Fill am myself',
-                    style: AppButtonStyle.outline,
-                    height: 52,
-                    onPressed: _busy ? null : _manual,
-                  ),
-                  const SizedBox(height: 10),
-                  AppButton(
-                    label: _recording
-                        ? 'Stop and send answer'
-                        : AppCopy.talkAnswer,
-                    style: AppButtonStyle.outline,
-                    height: 52,
-                    onPressed: _busy ? null : _voice,
-                  ),
-                  if (_answerPath != null) ...[
+                    const SizedBox(height: 14),
+                    AppButton(
+                      label: AppCopy.saveAnswer,
+                      onPressed: _busy || _answer.text.trim().isEmpty
+                          ? null
+                          : () => _submit(_typedAnswer),
+                    ),
                     const SizedBox(height: 10),
                     AppButton(
-                      label: 'Retry voice answer',
-                      onPressed: _busy
-                          ? null
-                          : () => _submit(() => _sendAnswerFile(_answerPath!)),
+                      label: 'Fill am myself',
+                      style: AppButtonStyle.outline,
+                      height: 52,
+                      onPressed: _busy ? null : _manual,
                     ),
+                    const SizedBox(height: 10),
+                    AppButton(
+                      label: _recording
+                          ? 'Stop and send answer'
+                          : AppCopy.talkAnswer,
+                      style: AppButtonStyle.outline,
+                      height: 52,
+                      onPressed: _busy ? null : _voice,
+                    ),
+                    if (_answerPath != null) ...[
+                      const SizedBox(height: 10),
+                      AppButton(
+                        label: 'Retry voice answer',
+                        onPressed: _busy
+                            ? null
+                            : () =>
+                                  _submit(() => _sendAnswerFile(_answerPath!)),
+                      ),
+                    ],
                   ],
                   if (_message != null)
                     Padding(
@@ -1067,9 +1106,36 @@ class _MissingScreenState extends State<MissingScreen>
   }
 }
 
-class SuccessScreen extends StatelessWidget {
-  const SuccessScreen({super.key, required this.number});
+class SuccessScreen extends StatefulWidget {
+  const SuccessScreen({
+    super.key,
+    required this.number,
+    this.quoteId,
+    this.device,
+    this.quoteGateway,
+    this.sharer,
+  });
   final int number;
+  final String? quoteId;
+  final CaptureDevice? device;
+  final QuoteGateway? quoteGateway;
+  final PdfSharer? sharer;
+
+  @override
+  State<SuccessScreen> createState() => _SuccessScreenState();
+}
+
+class _SuccessScreenState extends State<SuccessScreen> {
+  late final QuoteGateway _gateway = widget.quoteGateway ?? HttpQuoteGateway();
+
+  @override
+  void dispose() {
+    if (widget.quoteGateway == null && _gateway is HttpQuoteGateway) {
+      _gateway.dispose();
+    }
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
@@ -1089,10 +1155,28 @@ class SuccessScreen extends StatelessWidget {
               style: AppTheme.text(30, weight: FontWeight.w800),
             ),
             const SizedBox(height: 10),
-            Text('Quote #$number', style: AppTheme.text(21)),
+            Text('Quote #${widget.number}', style: AppTheme.text(21)),
             const Spacer(),
+            if (widget.quoteId != null && widget.device != null) ...[
+              AppButton(
+                label: 'View and share quote',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => QuoteScreen(
+                      quoteId: widget.quoteId!,
+                      gateway: _gateway,
+                      device: widget.device!,
+                      sharer: widget.sharer ?? AndroidPdfSharer(),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             AppButton(
               label: AppCopy.returnHome,
+              style: AppButtonStyle.outline,
+              height: 52,
               onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
             ),
           ],

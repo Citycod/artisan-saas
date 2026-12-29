@@ -14,6 +14,12 @@ class UnresolvedAnswer implements Exception {
   const UnresolvedAnswer();
 }
 
+class QuoteConfirmation {
+  const QuoteConfirmation({required this.number, this.id});
+  final int number;
+  final String? id;
+}
+
 class DraftQuestion {
   const DraftQuestion({required this.field, required this.message});
   final String field;
@@ -148,6 +154,8 @@ abstract class DraftGateway {
   Future<DraftData> answerText(String id, String text, [String? questionField]);
   Future<DraftData> answerFile(String id, String path, [String? questionField]);
   Future<int> confirm(String id);
+  Future<QuoteConfirmation> confirmWithDetails(String id) async =>
+      QuoteConfirmation(number: await confirm(id));
 }
 
 class HttpDraftGateway implements DraftGateway {
@@ -279,6 +287,15 @@ class HttpDraftGateway implements DraftGateway {
   @override
   Future<int> confirm(String id) async =>
       (await _sendJson('POST', '/quotes', {'draft_id': id}))['number'] as int;
+
+  @override
+  Future<QuoteConfirmation> confirmWithDetails(String id) async {
+    final quote = await _sendJson('POST', '/quotes', {'draft_id': id});
+    return QuoteConfirmation(
+      number: quote['number'] as int,
+      id: quote['id'] as String?,
+    );
+  }
 
   void dispose() => _client.close();
 }

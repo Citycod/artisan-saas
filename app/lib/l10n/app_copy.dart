@@ -1,6 +1,6 @@
 /// Screen copy lives here until full locale support is added.
 abstract final class AppCopy {
-  static const appName = '[APP NAME]';
+  static const appName = 'Artisan Quote';
   static const start = 'Start';
   static const skip = 'Skip';
   static const next = 'Next';

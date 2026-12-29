@@ -101,6 +101,10 @@ class FakeGateway implements DraftGateway {
     confirms++;
     return waitForConfirm?.future ?? 42;
   }
+
+  @override
+  Future<QuoteConfirmation> confirmWithDetails(String id) async =>
+      QuoteConfirmation(number: await confirm(id));
 }
 
 class FakeDevice implements CaptureDevice {
@@ -142,6 +146,7 @@ const screenshotKey = Key('screen');
 Widget host(Widget screen, {bool small = false}) => RepaintBoundary(
   key: screenshotKey,
   child: MaterialApp(
+    debugShowCheckedModeBanner: false,
     theme: AppTheme.light,
     builder: (context, child) => small
         ? MediaQuery(
@@ -268,6 +273,25 @@ void main() {
     await tester.tap(find.text('Tap to talk'));
     await tester.pump();
     expect(find.text('Talk the job'), findsOneWidget);
+    expect(find.textContaining('permission was refused'), findsOneWidget);
+  });
+
+  testWidgets('failed Talk again keeps the saved recording', (tester) async {
+    final device = FakeDevice()..denyMic = true;
+    await tester.pumpWidget(
+      host(
+        HomeScreen(
+          initialState: HomeVisualState.recorded,
+          initialRecordingPath: 'saved.m4a',
+          gateway: FakeGateway(),
+          device: device,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Talk again'));
+    await tester.pump();
+    expect(find.text('Send am'), findsOneWidget);
+    expect(find.text('Hear am'), findsOneWidget);
     expect(find.textContaining('permission was refused'), findsOneWidget);
   });
 
@@ -453,6 +477,40 @@ void main() {
     await advance(tester);
     expect(gateway.lastPatch, {'stated_total': 50000});
     expect(gateway.confirms, 0);
+  });
+
+  testWidgets('mismatch asks for a choice without an unrelated answer form', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        MissingScreen(
+          draft: draft(
+            questions: const [
+              DraftQuestion(field: 'stated_total', message: 'Totals differ'),
+            ],
+            ready: false,
+            statedTotal: 60000,
+          ),
+          gateway: FakeGateway(),
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    expect(find.text('Use calculated total'), findsOneWidget);
+    expect(find.text('Fix a price'), findsOneWidget);
+    expect(find.textContaining('You said ₦60,000'), findsOneWidget);
+    expect(find.textContaining('₦50,000'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Talk the answer'), findsNothing);
+  });
+
+  testWidgets('success offers the confirmed quote directly', (tester) async {
+    await tester.pumpWidget(
+      host(SuccessScreen(number: 42, quoteId: 'q-123', device: FakeDevice())),
+    );
+    expect(find.text('View and share quote'), findsOneWidget);
+    expect(find.text('Quote #42'), findsOneWidget);
   });
 
   testWidgets('Fix a price chooses the second line', (tester) async {
@@ -648,6 +706,38 @@ void main() {
       find.textContaining('I could not place that answer'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a full job answer is not saved as a customer name', (
+    tester,
+  ) async {
+    final gateway = FakeGateway();
+    await tester.pumpWidget(
+      host(
+        MissingScreen(
+          draft: draft(
+            questions: const [
+              DraftQuestion(field: 'customer_name', message: 'Customer name?'),
+              DraftQuestion(field: 'items', message: 'What is the job?'),
+            ],
+            ready: false,
+          ),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    expect(find.text('2 answers left'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField),
+      'Build a website for Mr Bayo for 200000 naira',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save answer'));
+    await tester.tap(find.text('Save answer'));
+    await advance(tester);
+    expect(gateway.lastPatch, isNull);
+    expect(gateway.answeredField, 'customer_name');
   });
 
   testWidgets('Typed missing price saves a grouped naira amount directly', (
@@ -1013,7 +1103,10 @@ void main() {
         device: device,
       ),
     );
-    await capture('success', const SuccessScreen(number: 42));
+    await capture(
+      'success',
+      SuccessScreen(number: 42, quoteId: 'q-123', device: device),
+    );
     gateway.waitForCreate = Completer<DraftData>();
     await capture(
       'working',

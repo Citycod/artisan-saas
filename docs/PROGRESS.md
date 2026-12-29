@@ -19,3 +19,10 @@
 - A live Gemini text extraction of the supplied website example returned a `stated_total` mismatch: it identified domain/hosting as 50,000 and workmanship as 250,000, giving a calculated 300,000 against a stated 200,000. The app must ask the artisan to resolve that ambiguity; it must not invent the intended total. A real audio note for this example has not been tested.
 - A second live Gemini text check answered an `items` question with a made-up website job; it produced a website item at 200,000 and the draft became ready. This confirms the fixed revision schema and answer path with the configured model.
 - Shorebird release `0.1.0+7` was published and its 66,222,924-byte signed APK is at `app/build/app/outputs/flutter-apk/app-release.apk`. Android reported `com.citycod.artisanquote`, version code 7 and the existing signer. `adb install -r` succeeded over the emulator app, which launched afterward. The public landing page was not changed; real-phone voice and sign-up checks remain.
+
+## 30 December 2026: usability pass
+
+- Confirm now carries the returned quote ID to a success screen with a direct View and share action. A mismatch screen offers only Use calculated total and Fix a price. The Missing screen shows how many answers remain and sends a full job sentence to extraction instead of storing it as the customer's name.
+- Home keeps a previously saved voice note if Talk again cannot start. The first-launch product name now reads Artisan Quote. No new dependencies or backend changes were needed.
+- The source is version `0.1.0+8` for a new signed tester build. A full real-phone pass through registration, recording, quote correction, PDF sharing and returning to the app is still needed before calling the app production ready.
+- Backend tests: `96 passed, 2 warnings`. Flutter analysis: `No issues found!`. Flutter tests: `100 passed`. New captures: `app/screenshots/partb-missing.png`, `partb-missing-mismatch.png`, and `partb-success.png`.
