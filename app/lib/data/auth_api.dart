@@ -208,6 +208,11 @@ class HttpAuthGateway implements AuthGateway {
               : 'This email is already in use.',
         );
       }
+      if (response.statusCode == 404 && path.startsWith('/auth/pin/')) {
+        throw const AuthFailure(
+          'Sign-in service is updating. Please try again shortly.',
+        );
+      }
       if (response.statusCode == 401) {
         if (path == '/auth/pin/login' || path == '/auth/password/login') {
           throw const AuthFailure('Email or PIN is incorrect.');

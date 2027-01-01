@@ -11,6 +11,28 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'missing hosted PIN route reports service update, not network loss',
+    () async {
+      final gateway = HttpAuthGateway(
+        baseUri: Uri.parse('https://example.com'),
+        client: MockClient(
+          (_) async => http.Response('{"detail":"Not Found"}', 404),
+        ),
+      );
+      await expectLater(
+        gateway.setPinAndReturnProfile('1234'),
+        throwsA(
+          isA<AuthFailure>().having(
+            (failure) => failure.message,
+            'message',
+            contains('service is updating'),
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
     'saved PIN and business use their response without another profile GET',
     () async {
       FlutterSecureStorage.setMockInitialValues({});
