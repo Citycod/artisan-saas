@@ -32,3 +32,4 @@
 
 - The signed v8 APK is available as a separate GitHub prerelease at `https://github.com/Citycod/artisanpage/releases/download/v0.1.0-build8/app-release.apk` (66,222,924 bytes; SHA-256 `1F605DC9D6E8B3159A876894F032EB46F2C4A41E6DC078BD02707E187AA18327`). The landing page remains on v6.
 - `adb install -r` succeeded and Android reports version code 8. The app is foregrounded on the emulator. Real-phone sign-in, capture, correction, PDF sharing and share-into-app remain to be checked by the tester.
+- The emulator screen was inspected after relaunch: it shows `Welcome back`, email, 4-digit PIN and `Sign in`, rather than the registration form. Its registration link was shortened in source to `New here? Create account` to remove confusion. Flutter analysis found no issues and the 19 auth widget tests passed. This copy change is not in the signed v8 APK yet.

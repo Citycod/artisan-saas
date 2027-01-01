@@ -413,8 +413,8 @@ class _AuthScreensState extends State<AuthScreens> {
                             }),
                             child: Text(
                               _registeringEmail
-                                  ? 'Already have a PIN? Sign in'
-                                  : 'Create account or set PIN for an existing account',
+                                  ? 'Already have an account? Sign in'
+                                  : 'New here? Create account',
                               style: const TextStyle(color: AppColors.bright),
                             ),
                           ),

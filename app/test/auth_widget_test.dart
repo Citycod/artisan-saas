@@ -574,9 +574,7 @@ void main() {
         home: AuthScreens(gateway: gateway, onComplete: () => completed = true),
       ),
     );
-    await tester.tap(
-      find.text('Create account or set PIN for an existing account'),
-    );
+    await tester.tap(find.text('New here? Create account'));
     await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'musa@example.com');
     await tester.tap(find.text('Send code'));
@@ -627,6 +625,9 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('New here? Create account'), findsOneWidget);
+    expect(find.text('Create your account'), findsNothing);
   });
 
   testWidgets('returning user signs in with PIN without requesting code', (
