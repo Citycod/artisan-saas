@@ -1,73 +1,98 @@
 # Artisan Quote: plumber test guide
 
-Use **Artisan Quote v8** for this test. Download the signed Android APK:
+These are **fictional test prices**, not a real plumbing estimate or market price list. Use the made-up customer **Mr Test**. Do not enter a real customer's private details while testing.
+
+Install the signed **v8 APK** on your Android phone:
 https://github.com/Citycod/artisanpage/releases/download/v0.1.0-build8/app-release.apk
 
-Use the fictional customer **Mr Test**. Do not enter a real customer's phone number, address or private details while testing. The website's Download button still points to v6; use the v8 link above. If an earlier signed version is installed, install v8 over it without uninstalling so your saved app data stays available.
+The landing page still links to v6. Install v8 over an earlier signed version without uninstalling it.
 
-## 1. Open the app and sign in
+## 1. Sign in
 
-1. Open Artisan Quote. After the brief splash, a returning user should see **Welcome back**, an email field, a **4-digit PIN** field and **Sign in**. The story screens should not replay.
-2. Enter the email and PIN you used before. A returning user should not need a new email code each time.
-3. Check that Home shows your saved business name and the Talk, Snap, Type and Screenshot actions.
-4. If you cannot remember your PIN, use **Forgot PIN?**. Do not send the reset link or PIN to anyone.
+Open the app. Returning users should see **Welcome back**, email, **4-digit PIN**, and **Sign in**. Enter your existing email and PIN. The three story screens should only appear on first launch. Your saved business name should appear on Home. If the backend says it cannot connect while saving a new PIN, check that Render has deployed the current backend: the older hosted build lacked the PIN endpoint. Do not share your PIN or email code.
 
-If you see **Create your account** instead of **Welcome back**, take a screenshot and report it. The v8 APK still has the older, confusing registration-link wording under the sign-in form; that wording has been corrected in source for a later update.
+## 2. Scenario 1: standard plumbing option, exactly ₦5,000,000
 
-## 2. Fixed-price plumbing quotation: ₦5,000,000
+**Job:** Complete plumbing installation for Mr Test's newly built three-bedroom apartment. These quantities and specifications are invented solely to test extraction and arithmetic.
 
-Tap **Type** and paste the text below. You can also tap the Talk circle and speak the same words naturally. Use a *new* draft for the voice test so you can compare the results.
+| Material or charge | Quantity | Unit price | Line total |
+| --- | ---: | ---: | ---: |
+| 20 mm PPR water pipe | 20 lengths | ₦25,000 | ₦500,000 |
+| 25 mm PPR water pipe | 12 lengths | ₦35,000 | ₦420,000 |
+| PPR elbows, tees and couplers | 1 lot | ₦280,000 | ₦280,000 |
+| 110 mm PVC soil pipe | 10 lengths | ₦30,000 | ₦300,000 |
+| 50 mm PVC waste pipe | 10 lengths | ₦15,000 | ₦150,000 |
+| PVC waste and soil fittings | 1 lot | ₦100,000 | ₦100,000 |
+| Toilet WC sets | 3 sets | ₦200,000 | ₦600,000 |
+| Wash hand basins | 3 units | ₦100,000 | ₦300,000 |
+| Shower mixers | 3 units | ₦80,000 | ₦240,000 |
+| Kitchen sink | 1 unit | ₦120,000 | ₦120,000 |
+| Taps and isolation valves | 1 lot | ₦450,000 | ₦450,000 |
+| Water tank and pump | 1 lot | ₦800,000 | ₦800,000 |
+| **Materials subtotal** | | | **₦4,260,000** |
+| Workmanship | 1 job | ₦650,000 | ₦650,000 |
+| Transport | 1 job | ₦90,000 | ₦90,000 |
+| **Total** | | | **₦5,000,000** |
 
-> Prepare a quotation for Mr Test. The job is complete plumbing work for his newly built three-bedroom apartment. The agreed lump-sum price for the plumbing work is five million naira. I have not given an item-by-item breakdown.
+### Text to paste into Type
 
-Check these points:
+Paste the whole block below. The app should make **12 material lines**, plus separate workmanship and transport charges. It should calculate line totals itself from the quantities and unit prices.
 
-- The customer is **Mr Test**. The job is plumbing for a newly built three-bedroom apartment.
-- The amount is **₦5,000,000**. The app does not add materials, transport or workmanship prices that you did not state.
-- A request for an item breakdown may appear under **Suggestions**. It must not block confirmation of a complete lump-sum quote.
-- If the app asks for missing information, answer it once. It should move forward rather than repeat the same question. Use **Fill am myself** if it cannot understand the answer.
-- On **Check am well**, tap any incorrect line to edit it. Confirm only when the customer, job and total are correct.
-- Tap **E correct** once. The success screen should show a quote number and **View and share quote**. It must not create a second quote if tapped twice.
-- Open the quote. Check its PDF quotation and that it contains only saved facts. The PDF should show ₦5,000,000 and the amount in words.
+> Prepare a quotation for Mr Test. Project: complete plumbing installation for a newly built three-bedroom apartment. Twenty lengths of 20 mm PPR water pipe at 25,000 naira per length. Twelve lengths of 25 mm PPR water pipe at 35,000 naira per length. One lot of PPR elbows, tees and couplers at 280,000 naira. Ten lengths of 110 mm PVC soil pipe at 30,000 naira per length. Ten lengths of 50 mm PVC waste pipe at 15,000 naira per length. One lot of PVC waste and soil fittings at 100,000 naira. Three toilet WC sets at 200,000 naira each. Three wash hand basins at 100,000 naira each. Three shower mixers at 80,000 naira each. One kitchen sink at 120,000 naira. One lot of taps and isolation valves at 450,000 naira. One water tank and pump set at 800,000 naira. Workmanship is 650,000 naira. Transport is 90,000 naira. The agreed total is five million naira.
 
-## 3. Open-cheque plumbing request: price not yet agreed
+### Voice test
 
-Start another new draft and speak or paste:
+Start a **new draft**, tap the Talk circle and read the same text at a comfortable pace. Stop, tap **Hear am** to check your recording, then **Send am**. Compare the extracted items and amounts with the table. If the app misses a line, note exactly which one; correct it before confirming.
 
-> Prepare a quotation for Mr Test for complete plumbing work in his newly built three-bedroom apartment. The client says it is an open cheque. We have not agreed on a price yet. Do not put any price in the quote.
+## 3. Scenario 2: open cheque means no spending cap, quoted at ₦8,000,000
 
-Check these points:
+Here “open cheque” means the client has **no fixed spending cap**. It does **not** mean that the quotation has no prices. This fictional higher-spec option has an itemized quoted price and a calculated total.
 
-- The app must **not invent a price** or treat “open cheque” as a naira amount.
-- It should ask for the missing price. **E correct** must stay unavailable while the price is unknown.
-- Try answering by voice, then try typing an amount **only if you want to complete this test quote**: “The agreed price for the complete plumbing work is five million naira.” The question should clear and the total should become ₦5,000,000.
-- If an answer is not understood, the app should keep the typed words or voice note for retry and offer **Fill am myself**. It should not make you start the entire quote again.
+| Material or charge | Quantity | Unit price | Line total |
+| --- | ---: | ---: | ---: |
+| 20 mm PPR water pipe | 20 lengths | ₦35,000 | ₦700,000 |
+| 25 mm PPR water pipe | 12 lengths | ₦50,000 | ₦600,000 |
+| PPR elbows, tees and couplers | 1 lot | ₦400,000 | ₦400,000 |
+| 110 mm PVC soil pipe | 10 lengths | ₦40,000 | ₦400,000 |
+| 50 mm PVC waste pipe | 10 lengths | ₦22,000 | ₦220,000 |
+| PVC waste and soil fittings | 1 lot | ₦180,000 | ₦180,000 |
+| Toilet WC sets | 3 sets | ₦350,000 | ₦1,050,000 |
+| Wash hand basins | 3 units | ₦180,000 | ₦540,000 |
+| Shower mixers | 3 units | ₦150,000 | ₦450,000 |
+| Kitchen sink | 1 unit | ₦250,000 | ₦250,000 |
+| Taps and isolation valves | 1 lot | ₦650,000 | ₦650,000 |
+| Water tank and pump | 1 lot | ₦1,200,000 | ₦1,200,000 |
+| **Materials subtotal** | | | **₦6,640,000** |
+| Workmanship | 1 job | ₦1,100,000 | ₦1,100,000 |
+| Transport | 1 job | ₦260,000 | ₦260,000 |
+| **Total** | | | **₦8,000,000** |
 
-## 4. Check correction and mismatch handling
+### Text to paste into Type
 
-For a separate test draft, paste this deliberately conflicting example:
+> Prepare a quotation for Mr Test for complete plumbing installation in his newly built three-bedroom apartment. The client has no fixed spending cap, but this quoted option has exact prices. Twenty lengths of 20 mm PPR water pipe at 35,000 naira per length. Twelve lengths of 25 mm PPR water pipe at 50,000 naira per length. One lot of PPR elbows, tees and couplers at 400,000 naira. Ten lengths of 110 mm PVC soil pipe at 40,000 naira per length. Ten lengths of 50 mm PVC waste pipe at 22,000 naira per length. One lot of PVC waste and soil fittings at 180,000 naira. Three toilet WC sets at 350,000 naira each. Three wash hand basins at 180,000 naira each. Three shower mixers at 150,000 naira each. One kitchen sink at 250,000 naira. One lot of taps and isolation valves at 650,000 naira. One water tank and pump set at 1,200,000 naira. Workmanship is 1,100,000 naira. Transport is 260,000 naira. The quoted total is eight million naira.
 
-> Prepare a quotation for Mr Test. Plumbing installation is four million naira. Workmanship is one million naira. The total is four million naira.
+Repeat this as a **separate voice draft** if you want to compare speech with text. The app should show the **₦8,000,000** total and must not treat “open cheque” as an extra charge.
 
-The calculated total is **₦5,000,000**, but the stated total is **₦4,000,000**. The app should show both numbers and offer **Use calculated total** or **Fix a price**. It must not silently change either price. Choose the correct option for this fictional test, then review the final total before confirming.
+## 4. Check, correct and confirm each quote
 
-## 5. Test photos and retry
+For each scenario, compare all 12 material lines against its table. Check quantity, unit price, calculated line total, workmanship, transport, customer name and final total. Tap an incorrect line on **Check am well** to fix it. The app should never silently invent a missing price.
 
-Write a fictional note on paper: “Mr Test; complete plumbing installation for a three-bedroom apartment; ₦5,000,000 lump sum.” Use **Snap** to photograph it, or use **Screenshot** to choose an image from the phone. Check that the extracted facts match the note. If an upload fails, tap **Try again**; the image should still be available.
+If the app asks a question, answer it once and verify that the question clears. Use **Fill am myself** when the voice or text answer cannot be mapped. Tap **E correct** only after every figure is right. The success screen should show one quote number and **View and share quote**.
 
-To test the voice retry, record a short job description, stop, tap **Hear am**, and then **Send am**. If an upload fails, the recording should remain available for retry. You can also tap **Talk again** before sending. If microphone permission is refused, the previous saved recording should remain available.
+To test a mismatch separately, enter: “Plumbing installation is four million naira. Workmanship is one million naira. The total is four million naira.” The calculated total is **₦5,000,000**. The app should show both totals and offer **Use calculated total** or **Fix a price**. It should not change any price without your choice.
 
-## 6. Test saved quotes, revision and sharing
+## 5. PDF, revision, invoice and sharing
 
-1. On Home, check that the confirmed quote appears under recent quotes. **See all** should open **My quotes**.
-2. Open the quote. Check the customer, total, items and version history. Create a test revision by text or voice, for example: “Change the plumbing work price to four million five hundred thousand naira.” Review old versus new before confirming. The older version should remain in history.
-3. Tap **Make an invoice**. The invoice PDF should use the confirmed saved data and show the correct total.
-4. Tap **Send on WhatsApp**. The Android share sheet should offer the PDF. Only choose **Yes, mark sent** after you actually share it. If you cancel sharing, choose **Not yet**; the quote should not be marked Sent.
-5. If available, share a fictional audio note or image *into* Artisan Quote from WhatsApp or the phone's share menu. It should open the existing capture flow, including when Artisan Quote was closed.
-6. Open **View uploaded inputs** from the quote. Check that saved source media can be reviewed or deleted as expected.
+1. Open **View and share quote** after confirmation. The PDF should contain the saved customer, material lines, separate charges, total and amount in words. Scenario 1 must total ₦5,000,000; scenario 2 must total ₦8,000,000.
+2. On Home, find the quote in recent quotes. **See all** should open **My quotes**.
+3. Revise one quote by voice or text: “Change the kitchen sink unit price to 130,000 naira.” Review the old and new amounts before confirming. The old version must remain in version history; the new total should increase by **₦10,000** for scenario 1.
+4. Tap **Make an invoice** and check its PDF against the confirmed quote version.
+5. Tap **Send on WhatsApp**. Only choose **Yes, mark sent** if you actually shared the PDF. If you cancel, choose **Not yet**.
+6. Test **Snap** with a handwritten fictional price list and **Screenshot** with a fictional saved image. On a failed upload, **Try again** should keep the original input.
+7. If available, share a fictional image or voice note into Artisan Quote from WhatsApp while the app is closed. It should open the capture flow. Check **View uploaded inputs** for retained source files.
 
-## 7. What to report
+## 6. Report problems
 
-For every problem, note the **screen title**, **what you tapped or said**, **what appeared**, and **what you expected**. A screenshot helps; keep real customer details and PINs out of it. In particular, report any repeated question, wrong amount, missing word from a voice note, failed PDF share, or screen that cannot move forward.
+For each problem, send the screen title, what you typed or said, what the app displayed, and what you expected. A screenshot helps. Never include a real customer's details, your PIN or an email code.
 
-This is a tester checklist, not a claim that every real-phone flow has passed. The phone checks above are the remaining validation before the public landing-page download is changed from v6 to v8.
+This guide tests the app; it does not claim that all real-phone flows have passed. The public landing-page download remains on v6 until v8 passes a real-phone check.
