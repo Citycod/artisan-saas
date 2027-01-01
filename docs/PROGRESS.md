@@ -27,3 +27,8 @@
 - The source is version `0.1.0+8` for a new signed tester build. A full real-phone pass through registration, recording, quote correction, PDF sharing and returning to the app is still needed before calling the app production ready.
 - Backend tests: `96 passed, 2 warnings`. Flutter analysis: `No issues found!`. Flutter tests: `100 passed`. New captures: `app/screenshots/partb-missing.png`, `partb-missing-mismatch.png`, and `partb-success.png`.
 - Shorebird `0.1.0+8` signed release was published; Android verified `com.citycod.artisanquote`, version code 8, and the same signing certificate as v7. `adb install -r` succeeded over v7, the app launched, and the hosted `/health` endpoint returned HTTP 200. The public download remains v6 pending real-phone checks.
+
+## 1 January 2027: v8 tester distribution
+
+- The signed v8 APK is available as a separate GitHub prerelease at `https://github.com/Citycod/artisanpage/releases/download/v0.1.0-build8/app-release.apk` (66,222,924 bytes; SHA-256 `1F605DC9D6E8B3159A876894F032EB46F2C4A41E6DC078BD02707E187AA18327`). The landing page remains on v6.
+- `adb install -r` succeeded and Android reports version code 8. The app is foregrounded on the emulator. Real-phone sign-in, capture, correction, PDF sharing and share-into-app remain to be checked by the tester.
