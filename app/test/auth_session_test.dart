@@ -10,6 +10,44 @@ import 'package:http/testing.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('code request reports email delivery failure separately', () async {
+    final gateway = HttpAuthGateway(
+      baseUri: Uri.parse('https://example.com'),
+      client: MockClient((_) async => http.Response('', 503)),
+    );
+    await expectLater(
+      gateway.sendEmailLoginCode('test@example.com'),
+      throwsA(
+        isA<AuthFailure>().having(
+          (failure) => failure.message,
+          'message',
+          contains('Email service is unavailable'),
+        ),
+      ),
+    );
+  });
+
+  test('code request reports timeout separately', () async {
+    final gateway = HttpAuthGateway(
+      baseUri: Uri.parse('https://example.com'),
+      codeRequestTimeout: const Duration(milliseconds: 5),
+      client: MockClient((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return http.Response('{}', 200);
+      }),
+    );
+    await expectLater(
+      gateway.sendEmailLoginCode('test@example.com'),
+      throwsA(
+        isA<AuthFailure>().having(
+          (failure) => failure.message,
+          'message',
+          contains('taking too long'),
+        ),
+      ),
+    );
+  });
+
   test(
     'missing hosted PIN route reports service update, not network loss',
     () async {

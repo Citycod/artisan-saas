@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -149,16 +150,19 @@ abstract class AuthGateway {
 }
 
 class HttpAuthGateway implements AuthGateway {
-  HttpAuthGateway({Uri? baseUri, http.Client? client})
-    : _baseUri =
-          baseUri ??
-          Uri.parse(
-            const String.fromEnvironment(
-              'API_BASE_URL',
-              defaultValue: 'http://10.0.2.2:8000',
-            ),
-          ),
-      _client = client ?? http.Client() {
+  HttpAuthGateway({
+    Uri? baseUri,
+    http.Client? client,
+    this.codeRequestTimeout = const Duration(seconds: 90),
+  }) : _baseUri =
+           baseUri ??
+           Uri.parse(
+             const String.fromEnvironment(
+               'API_BASE_URL',
+               defaultValue: 'http://10.0.2.2:8000',
+             ),
+           ),
+       _client = client ?? http.Client() {
     if (_baseUri.scheme != 'https' &&
         !(kDebugMode && _baseUri.scheme == 'http')) {
       throw StateError('Use HTTPS outside debug builds');
@@ -167,6 +171,7 @@ class HttpAuthGateway implements AuthGateway {
 
   final Uri _baseUri;
   final http.Client _client;
+  final Duration codeRequestTimeout;
 
   Future<Map<String, dynamic>> _request(
     String method,
@@ -191,11 +196,11 @@ class HttpAuthGateway implements AuthGateway {
       request.body = jsonEncode(body);
     }
     try {
-      final stream = await _client
-          .send(request)
-          .timeout(const Duration(seconds: 15));
-      final response = await http.Response.fromStream(stream)
-          .timeout(const Duration(seconds: 15));
+      final timeout = path == '/auth/email/otp' || path == '/auth/otp'
+          ? codeRequestTimeout
+          : const Duration(seconds: 15);
+      final stream = await _client.send(request).timeout(timeout);
+      final response = await http.Response.fromStream(stream).timeout(timeout);
       if (response.statusCode == 429) {
         throw const AuthFailure('Please wait before trying again.');
       }
@@ -232,12 +237,28 @@ class HttpAuthGateway implements AuthGateway {
               : 'Check the phone number or code and try again.',
         );
       }
+      if (response.statusCode == 503 && path == '/auth/email/otp') {
+        throw const AuthFailure(
+          'Email service is unavailable right now. Please try again later.',
+        );
+      }
+      if (response.statusCode >= 500) {
+        throw const AuthFailure('Server is unavailable. Please try again.');
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw const AuthFailure('Could not connect. Please try again.');
       }
       return jsonDecode(response.body) as Map<String, dynamic>;
     } on AuthFailure {
       rethrow;
+    } on TimeoutException {
+      throw const AuthFailure(
+        'The server is taking too long. Please try again.',
+      );
+    } on SocketException {
+      throw const AuthFailure('No internet connection. Please try again.');
+    } on http.ClientException {
+      throw const AuthFailure('No internet connection. Please try again.');
     } catch (_) {
       throw const AuthFailure('Could not connect. Please try again.');
     }
