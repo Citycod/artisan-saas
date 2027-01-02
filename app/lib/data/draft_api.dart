@@ -7,7 +7,47 @@ import 'package:http/http.dart' as http;
 import 'auth_api.dart';
 
 class UploadFailure implements Exception {
-  const UploadFailure();
+  const UploadFailure([this.code]);
+  final String? code;
+
+  String get headline => switch (code) {
+    'extraction_busy' => 'Service busy',
+    'extraction_bad_response' => 'Could not read the job',
+    'extraction_configuration' => 'Quote service unavailable',
+    'daily_limit' => 'Daily limit reached. Try tomorrow.',
+    _ => 'Upload failed',
+  };
+
+  String explanation(String source) {
+    final saved = source == 'words'
+        ? 'Your words are safe.'
+        : 'Your $source is safe.';
+    return switch (code) {
+      'extraction_configuration' => '$saved Try again later.',
+      'daily_limit' => saved,
+      _ => '$saved Try again.',
+    };
+  }
+
+  String messageFor(String source) =>
+      '${headline.endsWith('.') ? headline : '$headline.'} ${explanation(source)}';
+
+  static UploadFailure? fromResponse(http.Response response) {
+    if (response.statusCode == 429) return const UploadFailure('daily_limit');
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final detail = body['detail'];
+      if (detail is Map<String, dynamic>) {
+        final code = detail['code'];
+        if (code == 'extraction_busy' ||
+            code == 'extraction_bad_response' ||
+            code == 'extraction_configuration') {
+          return UploadFailure(code as String);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
 }
 
 class UnresolvedAnswer implements Exception {
@@ -187,6 +227,8 @@ class HttpDraftGateway implements DraftGateway {
       throw const UnresolvedAnswer();
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final failure = UploadFailure.fromResponse(response);
+      if (failure != null) throw failure;
       throw const UploadFailure();
     }
     try {

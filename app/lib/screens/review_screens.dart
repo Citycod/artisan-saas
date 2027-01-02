@@ -16,6 +16,9 @@ import 'quote_screens.dart';
 
 const _removeItem = _RemoveItem();
 
+String _uploadMessage(Object error, [String source = 'words']) =>
+    error is UploadFailure ? error.messageFor(source) : AppCopy.uploadFailed;
+
 class _RemoveItem {
   const _RemoveItem();
 }
@@ -159,8 +162,10 @@ class _CheckScreenState extends State<CheckScreen>
           _voicePath = null;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _message = AppCopy.uploadFailed);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _message = _uploadMessage(error, 'recording'));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -205,8 +210,8 @@ class _CheckScreenState extends State<CheckScreen>
     try {
       final updated = await widget.gateway.patch(_draft.id, fields);
       if (mounted) setState(() => _draft = updated);
-    } catch (_) {
-      if (mounted) setState(() => _message = AppCopy.uploadFailed);
+    } catch (error) {
+      if (mounted) setState(() => _message = _uploadMessage(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -230,11 +235,11 @@ class _CheckScreenState extends State<CheckScreen>
           ),
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _message = AppCopy.uploadFailed;
+          _message = _uploadMessage(error);
         });
       }
     }
@@ -711,8 +716,15 @@ class _MissingScreenState extends State<MissingScreen>
               'I could not place that answer. Try again or tap Fill am myself.',
         );
       }
-    } catch (_) {
-      if (mounted) setState(() => _message = AppCopy.uploadFailed);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _message = _uploadMessage(
+            error,
+            _answerPath != null ? 'recording' : 'words',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -21,6 +21,8 @@ class FakeQuotes extends QuoteGateway {
   int voiceRevisions = 0;
   int invoices = 0;
   int reports = 0;
+  UploadFailure? revisionFailure;
+  UploadFailure? answerFailure;
   Completer<QuoteData>? waitForConfirm;
   @override
   Future<List<QuoteData>> list() async {
@@ -50,6 +52,7 @@ class FakeQuotes extends QuoteGateway {
   @override
   Future<DraftData> reviseFile(String id, String path) async {
     voiceRevisions++;
+    if (revisionFailure != null) throw revisionFailure!;
     return const DraftData(
       id: 'draft-2',
       customerName: 'Amina',
@@ -73,6 +76,12 @@ class FakeQuotes extends QuoteGateway {
   @override
   Future<DraftData> reviseText(String id, String text) =>
       reviseFile(id, 'typed instruction');
+
+  @override
+  Future<DraftData> answerRevisionText(String draftId, String text) async {
+    if (answerFailure != null) throw answerFailure!;
+    return reviseFile(draftId, text);
+  }
 
   @override
   Future<QuoteData> confirmRevision(String id, String draftId) async {
@@ -336,6 +345,67 @@ void main() {
           '${tester.widgetList<Text>(find.byType(Text)).map((e) => e.data).toList()}',
     );
     expect(api.confirms, 0);
+  });
+
+  testWidgets('revision entry shows the shared busy message for typed words', (
+    tester,
+  ) async {
+    final api = FakeQuotes()
+      ..revisionFailure = const UploadFailure('extraction_busy');
+    await tester.pumpWidget(
+      host(ReviseScreen(quote: api.quote, gateway: api, device: FakeDevice())),
+    );
+    await tester.enterText(find.byType(TextField), 'Fictional change');
+    await tester.pump();
+    await tester.tap(find.text('Check the change'));
+    await tester.pump();
+    expect(
+      find.text('Service busy. Your words are safe. Try again.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('revision review shows the shared bad-response message', (
+    tester,
+  ) async {
+    final api = FakeQuotes()
+      ..answerFailure = const UploadFailure('extraction_bad_response');
+    const data = DraftData(
+      id: 'draft-2',
+      customerName: 'Fictional customer',
+      items: [],
+      workmanship: null,
+      transport: null,
+      statedTotal: null,
+      total: null,
+      materialsAndFinish: [],
+      unclear: [],
+      transcript: null,
+      questions: [DraftQuestion(field: 'items', message: 'What item?')],
+      suggestions: [],
+      ready: false,
+    );
+    await tester.pumpWidget(
+      host(
+        RevisionReviewScreen(
+          quote: api.quote,
+          draft: data,
+          gateway: api,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'Fictional answer');
+    await tester.pump();
+    await tester.tap(find.text('Save answer'));
+    await tester.pump();
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not read the job. Your words are safe. Try again.'),
+      findsOneWidget,
+      reason: '${tester.widgetList<Text>(find.byType(Text)).map((text) => text.data).toList()}',
+    );
   });
 
   testWidgets('revision review shows old and new and blocks double confirm', (

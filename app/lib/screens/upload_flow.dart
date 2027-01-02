@@ -51,7 +51,14 @@ class UploadScreen extends StatefulWidget {
 class _UploadScreenState extends State<UploadScreen> {
   bool _busy = false;
   bool _failed = false;
+  UploadFailure _failure = const UploadFailure();
   DraftData? _unheardDraft;
+
+  String get _sourceName => switch (widget.job.source) {
+    UploadSource.voice => 'recording',
+    UploadSource.image => 'photo',
+    UploadSource.text => 'words',
+  };
 
   void _later() {
     final destination = switch (widget.job.source) {
@@ -102,11 +109,20 @@ class _UploadScreenState extends State<UploadScreen> {
         return;
       }
       _finishWithDraft(draft);
+    } on UploadFailure catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _failed = true;
+          _failure = error;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
           _busy = false;
           _failed = true;
+          _failure = const UploadFailure();
         });
       }
     }
@@ -176,7 +192,7 @@ class _UploadScreenState extends State<UploadScreen> {
                         const SizedBox(height: 22),
                         Text(
                           _failed
-                              ? AppCopy.uploadFailed
+                              ? _failure.headline
                               : _unheardDraft != null
                               ? 'Could not hear the job'
                               : AppCopy.workingTitle,
@@ -186,9 +202,7 @@ class _UploadScreenState extends State<UploadScreen> {
                         const SizedBox(height: 10),
                         Text(
                           _failed
-                              ? (widget.job.path != null
-                                    ? 'Your file dey safe. You no need do am again.'
-                                    : 'Your words dey safe. Try again.')
+                              ? _failure.explanation(_sourceName)
                               : _unheardDraft != null
                               ? 'The recording reached us, but the work and prices did not come through. Your recording is still here. Listen again, record again, or fill the items yourself.'
                               : AppCopy.workingSubtitle,

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:artisan_quote/data/draft_api.dart';
 import 'package:artisan_quote/data/quote_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -139,5 +140,40 @@ void main() {
       client: MockClient((_) async => http.Response('server error', 500)),
     );
     expect(api.list(), throwsA(isA<QuoteFailure>()));
+  });
+
+  test('revision extraction errors and daily limit keep their codes', () async {
+    final api = HttpQuoteGateway(
+      baseUri: Uri.parse('http://localhost:8000'),
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/revisions')) {
+          return http.Response('{"detail":{"code":"extraction_busy"}}', 503);
+        }
+        return http.Response(
+          '{"detail":"Daily processing limit reached; try tomorrow"}',
+          429,
+        );
+      }),
+    );
+    await expectLater(
+      api.reviseText('quote-1', 'fictional change'),
+      throwsA(
+        isA<UploadFailure>().having(
+          (error) => error.code,
+          'code',
+          'extraction_busy',
+        ),
+      ),
+    );
+    await expectLater(
+      api.answerRevisionText('draft-1', 'fictional answer'),
+      throwsA(
+        isA<UploadFailure>().having(
+          (error) => error.code,
+          'code',
+          'daily_limit',
+        ),
+      ),
+    );
   });
 }

@@ -89,6 +89,16 @@ class WrongQuoteReportRequest(BaseModel):
     agreed: bool
 
 
+def extraction_error(category: str) -> HTTPException:
+    code = {
+        "busy": "extraction_busy",
+        "configuration": "extraction_configuration",
+        "bad_response": "extraction_bad_response",
+    }.get(category, "extraction_configuration")
+    return HTTPException(status_code=503 if category == "busy" else 502,
+                         detail={"code": code})
+
+
 def get_extractor() -> Extractor | None:
     try:
         return GeminiExtractor()
@@ -137,13 +147,15 @@ async def create_draft(
         raise HTTPException(status_code=503, detail="Private media storage is unavailable")
     record_ai_usage(session, artisan, len(data) if data else 0)
     if extractor is None:
-        raise HTTPException(status_code=502, detail="Extraction is unavailable")
+        raise extraction_error("configuration")
     try:
         extracted = ExtractedDraft.model_validate(
             await extractor.extract(text=text, data=data, mime_type=mime_type)
         )
-    except (ProviderFailure, ValidationError):
-        raise HTTPException(status_code=502, detail="Extraction failed") from None
+    except ProviderFailure as error:
+        raise extraction_error(error.category) from None
+    except ValidationError:
+        raise extraction_error("bad_response") from None
     row, _ = save_draft(session, artisan_id, extracted)
     retain_source(session, artisan, row, data, mime_type, media_store)
     session.commit()
@@ -192,7 +204,7 @@ async def patch_draft(draft_id: str, request: Request, session: Session = Depend
             raise HTTPException(status_code=503, detail="Private media storage is unavailable")
         record_ai_usage(session, artisan, len(data) if data else 0)
         if extractor is None:
-            raise HTTPException(status_code=502, detail="Extraction is unavailable")
+            raise extraction_error("configuration")
         try:
             context = revision_context(current)
             if question_field is not None:
@@ -205,8 +217,10 @@ async def patch_draft(draft_id: str, request: Request, session: Session = Depend
                 current, instruction, clear_stated_total=False,
                 answering_question=question_field,
             )
-        except (ProviderFailure, ValidationError):
-            raise HTTPException(status_code=502, detail="Extraction failed") from None
+        except ProviderFailure as error:
+            raise extraction_error(error.category) from None
+        except ValidationError:
+            raise extraction_error("bad_response") from None
         unclear_resolved = (question_field is not None and question_field.startswith("unclear.")
                             and len(extracted.unclear) < len(current.unclear))
         if question_field is not None and (extracted == current or
@@ -428,15 +442,15 @@ async def create_revision(quote_id: str, text: str | None = Form(default=None),
         raise HTTPException(status_code=503, detail="Private media storage is unavailable")
     record_ai_usage(session, artisan, len(data) if data else 0)
     if extractor is None:
-        raise HTTPException(status_code=502, detail="Extraction is unavailable")
+        raise extraction_error("configuration")
     try:
         base = session.get(QuoteVersion, quote.current_version_id)
         base_draft = ExtractedDraft.model_validate(base.payload)
         instruction = await extractor.extract_revision(
             text=text, data=data, mime_type=mime_type, context=revision_context(base_draft)
         )
-    except ProviderFailure:
-        raise HTTPException(status_code=502, detail="Extraction failed") from None
+    except ProviderFailure as error:
+        raise extraction_error(error.category) from None
     revised, _ = apply_revision(base_draft, instruction)
     changes = diff_drafts(base_draft, revised)
     row, _ = save_draft(session, artisan_id, revised, kind="revision", quote_id=quote.id,

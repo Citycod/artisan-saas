@@ -32,7 +32,7 @@ class FakeExtractor:
     async def extract(self, **kwargs):
         self.calls.append(kwargs)
         if self.fail:
-            raise ProviderFailure()
+            raise ProviderFailure(self.fail if isinstance(self.fail, str) else "configuration")
         return self.result
 
 
@@ -184,6 +184,19 @@ def test_file_content_and_provider_error(client):
     assert fake.calls[-1]["mime_type"] == "audio/opus"
     fake.fail = True
     assert post(http, text="a quote").status_code == 502
+
+
+@pytest.mark.parametrize("category,status,code", [
+    ("busy", 503, "extraction_busy"),
+    ("configuration", 502, "extraction_configuration"),
+    ("bad_response", 502, "extraction_bad_response"),
+])
+def test_provider_error_codes(client, category, status, code):
+    http, fake = client
+    fake.fail = category
+    response = post(http, text="fictional job")
+    assert response.status_code == status
+    assert response.json() == {"detail": {"code": code}}
 
 
 def test_invalid_extractor_output(client):

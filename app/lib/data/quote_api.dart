@@ -167,9 +167,13 @@ class HttpQuoteGateway implements QuoteGateway {
       final stream = await _client.send(request).timeout(_timeout);
       final response = await http.Response.fromStream(stream).timeout(_timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        final failure = UploadFailure.fromResponse(response);
+        if (failure != null) throw failure;
         throw const QuoteFailure();
       }
       return response;
+    } on UploadFailure {
+      rethrow;
     } on QuoteFailure {
       rethrow;
     } catch (_) {
@@ -180,6 +184,8 @@ class HttpQuoteGateway implements QuoteGateway {
   Future<Object?> _json(http.BaseRequest request) async {
     try {
       return jsonDecode((await _request(request)).body);
+    } on UploadFailure {
+      rethrow;
     } catch (_) {
       throw const QuoteFailure();
     }
@@ -209,6 +215,8 @@ class HttpQuoteGateway implements QuoteGateway {
         request.files.add(await http.MultipartFile.fromPath('file', path));
       }
       return DraftData.fromJson(await _json(request) as Map<String, dynamic>);
+    } on UploadFailure {
+      rethrow;
     } catch (_) {
       throw const QuoteFailure();
     }
@@ -226,6 +234,8 @@ class HttpQuoteGateway implements QuoteGateway {
         request.files.add(await http.MultipartFile.fromPath('file', path));
       }
       return DraftData.fromJson(await _json(request) as Map<String, dynamic>);
+    } on UploadFailure {
+      rethrow;
     } catch (_) {
       throw const QuoteFailure();
     }

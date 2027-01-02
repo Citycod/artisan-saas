@@ -56,11 +56,13 @@ class FakeGateway implements DraftGateway {
   String? answeredField;
   Completer<int>? waitForConfirm;
   bool failCreate = false;
+  UploadFailure? createFailure;
   Completer<DraftData>? waitForCreate;
   Map<String, dynamic>? lastPatch;
   @override
   Future<DraftData> createText(String text) async {
     creates++;
+    if (createFailure != null) throw createFailure!;
     if (failCreate) throw const UploadFailure();
     return waitForCreate?.future ?? result;
   }
@@ -911,7 +913,11 @@ void main() {
     await tester.pumpWidget(
       host(
         UploadScreen(
-          job: const UploadJob.file('recording.m4a', deleteAfterSuccess: true),
+          job: const UploadJob.file(
+            'recording.m4a',
+            deleteAfterSuccess: true,
+            source: UploadSource.voice,
+          ),
           gateway: gateway,
           device: FakeDevice(),
         ),
@@ -920,11 +926,89 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('Upload failed'), findsOneWidget);
-    expect(find.textContaining('file dey safe'), findsOneWidget);
+    expect(find.text('Your recording is safe. Try again.'), findsOneWidget);
     gateway.failCreate = false;
     await tester.tap(find.text('Try again'));
     await tester.pump();
     expect(gateway.creates, 2);
+  });
+
+  testWidgets('typed job failure keeps words and has no manual-entry promise', (
+    tester,
+  ) async {
+    final gateway = FakeGateway()
+      ..createFailure = const UploadFailure('extraction_bad_response');
+    await tester.pumpWidget(
+      host(
+        UploadScreen(
+          job: const UploadJob.text('Fictional plumbing job'),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    await advance(tester);
+    expect(find.text('Could not read the job'), findsOneWidget);
+    expect(find.text('Your words are safe. Try again.'), findsOneWidget);
+    expect(find.text('Fill am myself'), findsNothing);
+    await tester.tap(find.text('Later'));
+    await advance(tester);
+    expect(find.byType(TypeScreen), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Fictional plumbing job',
+    );
+  });
+
+  testWidgets('failure subtitle names recording or photo by source', (
+    tester,
+  ) async {
+    final gateway = FakeGateway()
+      ..createFailure = const UploadFailure('extraction_busy');
+    await tester.pumpWidget(
+      host(
+        UploadScreen(
+          key: const ValueKey('voice-failure'),
+          job: const UploadJob.file(
+            'fictional.m4a',
+            source: UploadSource.voice,
+          ),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    await advance(tester);
+    expect(find.text('Service busy'), findsOneWidget);
+    expect(find.text('Your recording is safe. Try again.'), findsOneWidget);
+    gateway.createFailure = const UploadFailure('extraction_configuration');
+    await tester.pumpWidget(
+      host(
+        UploadScreen(
+          key: const ValueKey('photo-failure'),
+          job: const UploadJob.file('fictional.jpg'),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    await advance(tester);
+    expect(find.text('Quote service unavailable'), findsOneWidget);
+    expect(find.text('Your photo is safe. Try again later.'), findsOneWidget);
+    gateway.createFailure = const UploadFailure('daily_limit');
+    await tester.pumpWidget(
+      host(
+        UploadScreen(
+          key: const ValueKey('daily-failure'),
+          job: const UploadJob.text('Fictional job'),
+          gateway: gateway,
+          device: FakeDevice(),
+        ),
+      ),
+    );
+    await advance(tester);
+    expect(find.text('Daily limit reached. Try tomorrow.'), findsOneWidget);
+    expect(find.text('Your words are safe.'), findsOneWidget);
   });
 
   testWidgets('voice with no extracted items keeps audio and offers recovery', (

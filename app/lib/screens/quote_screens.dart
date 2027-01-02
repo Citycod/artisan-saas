@@ -14,6 +14,9 @@ import '../theme/app_theme.dart';
 import '../widgets/app_button.dart';
 import 'review_screens.dart' show money;
 
+String _revisionError(Object error, String source, String fallback) =>
+    error is UploadFailure ? error.messageFor(source) : fallback;
+
 String quoteDate(DateTime date) {
   const months = [
     'Jan',
@@ -1119,9 +1122,15 @@ class _ReviseScreenState extends State<ReviseScreen>
         ),
       );
       if (updated != null && mounted) Navigator.of(context).pop(updated);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Could not prepare change. Try again.');
+        setState(
+          () => _error = _revisionError(
+            error,
+            path == null ? 'words' : 'recording',
+            'Could not prepare change. Try again.',
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1256,8 +1265,16 @@ class _RevisionReviewScreenState extends State<RevisionReviewScreen> {
           _answer.clear();
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Could not save answer. Try again.');
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = _revisionError(
+            error,
+            'words',
+            'Could not save answer. Try again.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1275,9 +1292,15 @@ class _RevisionReviewScreenState extends State<RevisionReviewScreen> {
         _draft.id,
       );
       if (mounted) Navigator.of(context).pop(quote);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _error = 'Could not confirm change. Try again.');
+        setState(
+          () => _error = _revisionError(
+            error,
+            'words',
+            'Could not confirm change. Try again.',
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);

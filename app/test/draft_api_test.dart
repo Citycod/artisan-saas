@@ -102,6 +102,67 @@ void main() {
     }
   });
 
+  test('extraction error codes have distinct safe messages', () async {
+    for (final entry in <String, String>{
+      'extraction_busy': 'Service busy',
+      'extraction_configuration': 'Quote service unavailable',
+      'extraction_bad_response': 'Could not read the job',
+    }.entries) {
+      final gateway = HttpDraftGateway(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'detail': {'code': entry.key},
+            }),
+            entry.key == 'extraction_busy' ? 503 : 502,
+          ),
+        ),
+      );
+      await expectLater(
+        gateway.createText('fictional job'),
+        throwsA(
+          isA<UploadFailure>()
+              .having((error) => error.code, 'code', entry.key)
+              .having((error) => error.headline, 'headline', entry.value)
+              .having(
+                (error) => error.explanation('words'),
+                'explanation',
+                contains('Your words are safe.'),
+              ),
+        ),
+      );
+      gateway.dispose();
+    }
+  });
+
+  test('our API daily 429 is not a generic upload failure', () async {
+    final gateway = HttpDraftGateway(
+      client: MockClient(
+        (_) async => http.Response(
+          '{"detail":"Daily processing limit reached; try tomorrow"}',
+          429,
+        ),
+      ),
+    );
+    await expectLater(
+      gateway.createText('fictional job'),
+      throwsA(
+        isA<UploadFailure>()
+            .having(
+              (error) => error.headline,
+              'headline',
+              'Daily limit reached. Try tomorrow.',
+            )
+            .having(
+              (error) => error.explanation('words'),
+              'explanation',
+              'Your words are safe.',
+            ),
+      ),
+    );
+    gateway.dispose();
+  });
+
   test(
     'question answer carries its field and explains an unresolved answer',
     () async {
