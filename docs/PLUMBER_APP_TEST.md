@@ -2,10 +2,7 @@
 
 These are **fictional test prices**, not a real plumbing estimate or market price list. Use the made-up customer **Mr Test**. Do not enter a real customer's private details while testing.
 
-Install the signed **v8 APK** on your Android phone:
-https://github.com/Citycod/artisanpage/releases/download/v0.1.0-build8/app-release.apk
-
-The landing page still links to v6. Install v8 over an earlier signed version without uninstalling it.
+For emulator voice testing, start `launch-emulator.ps1` so the emulator can receive your laptop microphone. Install the latest signed APK from `app/build/app/outputs/flutter-apk/app-release.apk` on your Android phone. The public landing-page APK may be older; check its build number before using this test guide.
 
 ## 1. Sign in
 

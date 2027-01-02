@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -50,6 +51,7 @@ class UploadScreen extends StatefulWidget {
 class _UploadScreenState extends State<UploadScreen> {
   bool _busy = false;
   bool _failed = false;
+  DraftData? _unheardDraft;
 
   void _later() {
     final destination = switch (widget.job.source) {
@@ -90,30 +92,16 @@ class _UploadScreenState extends State<UploadScreen> {
       final draft = widget.job.text != null
           ? await widget.gateway.createText(widget.job.text!)
           : await widget.gateway.createFile(widget.job.path!);
-      if (widget.job.deleteAfterSuccess && widget.job.path != null) {
-        try {
-          await File(widget.job.path!).delete();
-        } catch (_) {
-          /* Upload succeeded. */
+      if (widget.job.source == UploadSource.voice && draft.items.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _unheardDraft = draft;
+          });
         }
+        return;
       }
-      widget.onUploaded?.call();
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (_) => draft.questions.isEmpty
-              ? HomeResultScreen(
-                  draft: draft,
-                  gateway: widget.gateway,
-                  device: widget.device,
-                )
-              : MissingScreen(
-                  draft: draft,
-                  gateway: widget.gateway,
-                  device: widget.device,
-                ),
-        ),
-      );
+      _finishWithDraft(draft);
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -122,6 +110,35 @@ class _UploadScreenState extends State<UploadScreen> {
         });
       }
     }
+  }
+
+  void _finishWithDraft(DraftData draft) {
+    if (!mounted) return;
+    setState(() => _busy = true);
+    if (widget.job.deleteAfterSuccess && widget.job.path != null) {
+      unawaited(
+        File(widget.job.path!)
+            .delete()
+            .then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+    widget.onUploaded?.call();
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => draft.questions.isEmpty
+            ? HomeResultScreen(
+                draft: draft,
+                gateway: widget.gateway,
+                device: widget.device,
+              )
+            : MissingScreen(
+                draft: draft,
+                gateway: widget.gateway,
+                device: widget.device,
+              ),
+      ),
+    );
   }
 
   @override
@@ -148,6 +165,8 @@ class _UploadScreenState extends State<UploadScreen> {
                         Icon(
                           _failed
                               ? Icons.wifi_off_rounded
+                              : _unheardDraft != null
+                              ? Icons.mic_off_rounded
                               : Icons.receipt_long_rounded,
                           size: 92,
                           color: _failed
@@ -156,7 +175,11 @@ class _UploadScreenState extends State<UploadScreen> {
                         ),
                         const SizedBox(height: 22),
                         Text(
-                          _failed ? AppCopy.uploadFailed : AppCopy.workingTitle,
+                          _failed
+                              ? AppCopy.uploadFailed
+                              : _unheardDraft != null
+                              ? 'Could not hear the job'
+                              : AppCopy.workingTitle,
                           textAlign: TextAlign.center,
                           style: AppTheme.text(29, weight: FontWeight.w800),
                         ),
@@ -166,6 +189,8 @@ class _UploadScreenState extends State<UploadScreen> {
                               ? (widget.job.path != null
                                     ? 'Your file dey safe. You no need do am again.'
                                     : 'Your words dey safe. Try again.')
+                              : _unheardDraft != null
+                              ? 'The recording reached us, but the work and prices did not come through. Your recording is still here. Listen again, record again, or fill the items yourself.'
                               : AppCopy.workingSubtitle,
                           textAlign: TextAlign.center,
                           style: AppTheme.text(
@@ -173,7 +198,7 @@ class _UploadScreenState extends State<UploadScreen> {
                             color: AppColors.mutedOnDeep,
                           ),
                         ),
-                        if (!_failed) ...[
+                        if (!_failed && _unheardDraft == null) ...[
                           const SizedBox(height: 28),
                           const CircularProgressIndicator(
                             color: AppColors.bright,
@@ -184,7 +209,39 @@ class _UploadScreenState extends State<UploadScreen> {
                   ),
                 ),
               ),
-              if (_failed) ...[
+              if (_unheardDraft != null) ...[
+                AppButton(
+                  label: AppCopy.hearAm,
+                  icon: Icons.play_arrow_rounded,
+                  onPressed: () async {
+                    try {
+                      await widget.device.play(widget.job.path!);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Could not play recording.'),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                AppButton(
+                  label: AppCopy.talkAgain,
+                  style: AppButtonStyle.outline,
+                  height: 52,
+                  onPressed: _later,
+                ),
+                const SizedBox(height: 10),
+                AppButton(
+                  label: 'Fill am myself',
+                  style: AppButtonStyle.outline,
+                  height: 52,
+                  onPressed: () => _finishWithDraft(_unheardDraft!),
+                ),
+              ] else if (_failed) ...[
                 AppButton(
                   label: AppCopy.retry,
                   onPressed: _busy ? null : _upload,

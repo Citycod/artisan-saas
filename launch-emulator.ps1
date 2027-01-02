@@ -52,7 +52,9 @@ $otherSettings = if (Test-Path -LiteralPath $windowSettings) {
 Write-Host "Reset emulator window to (40, 40) at 25% scale: $windowSettings"
 
 if (-not $PrepareOnly) {
-    $emulatorProcess = Start-Process -FilePath $emulator -ArgumentList @('-avd', $AvdName) -WindowStyle Normal -PassThru
+    # A cold boot applies host audio routing reliably; Quick Boot can restore
+    # an older microphone state even when the flag is present.
+    $emulatorProcess = Start-Process -FilePath $emulator -ArgumentList @('-avd', $AvdName, '-allow-host-audio', '-no-snapshot-load') -WindowStyle Normal -PassThru
     $windowCode = @'
 using System;
 using System.Text;

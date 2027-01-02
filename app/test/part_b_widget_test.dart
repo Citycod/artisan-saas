@@ -112,6 +112,7 @@ class FakeDevice implements CaptureDevice {
   int starts = 0;
   int stops = 0;
   bool denyMic = false;
+  String? lastPlayed;
   @override
   Stream<double> get microphoneLevel => levels;
   @override
@@ -127,7 +128,10 @@ class FakeDevice implements CaptureDevice {
   }
 
   @override
-  Future<void> play(String path) async {}
+  Future<void> play(String path) async {
+    lastPlayed = path;
+  }
+
   @override
   Future<void> stopPlayback() async {}
   @override
@@ -921,6 +925,62 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pump();
     expect(gateway.creates, 2);
+  });
+
+  testWidgets('voice with no extracted items keeps audio and offers recovery', (
+    tester,
+  ) async {
+    final file = File(
+      '${Directory.systemTemp.path}/artisan-voice-${DateTime.now().microsecondsSinceEpoch}.m4a',
+    )..writeAsBytesSync([1, 2, 3]);
+    addTearDown(() {
+      if (file.existsSync()) file.deleteSync();
+    });
+    final gateway = FakeGateway()
+      ..result = draft(
+        items: const [],
+        questions: const [
+          DraftQuestion(
+            field: 'items',
+            message: 'Wetin be the work and the items?',
+          ),
+        ],
+        ready: false,
+      );
+    final device = FakeDevice();
+    var uploaded = false;
+    await tester.pumpWidget(
+      host(
+        UploadScreen(
+          job: UploadJob.file(
+            file.path,
+            deleteAfterSuccess: true,
+            source: UploadSource.voice,
+          ),
+          gateway: gateway,
+          device: device,
+          onUploaded: () => uploaded = true,
+        ),
+      ),
+    );
+    await advance(tester);
+    expect(find.text('Could not hear the job'), findsOneWidget);
+    expect(find.byType(MissingScreen), findsNothing);
+    expect(uploaded, isFalse);
+    expect(file.existsSync(), isTrue);
+    await tester.tap(find.text('Hear am'));
+    await advance(tester);
+    expect(device.lastPlayed, file.path);
+    await tester.tap(find.text('Fill am myself'));
+    await tester.runAsync(() async {
+      for (var i = 0; i < 20 && file.existsSync(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(uploaded, isTrue);
+    expect(file.existsSync(), isFalse);
+    expect(find.byType(MissingScreen), findsOneWidget);
   });
 
   testWidgets('Later after failure restores typed words and chosen photo', (
